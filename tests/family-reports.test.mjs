@@ -249,10 +249,10 @@ test('Add photos freezes visible upload labels, errors and progress without read
       'Bearer PRIVATE', 'transfer PRIVATE', 'receipt PRIVATE', 'token: PRIVATE', 'a'.repeat(32)]
       .map(value => field('#items .detail strong', value)));
   let reads = 0;
-  f.storage.getItem = () => { reads++; return '[]'; };
+  f.storage.getItem = key => { assert.equal(key, 'photos.bugReportReceipts'); reads++; return '[]'; };
   f.open();
   assert.match(f.dialog.innerHTML, /draft title, filenames/);
-  assert.equal(reads, 0);
+  assert.equal(reads, 1);
   assert.equal(f.calls.length, 0);
   album.selectedOptions[0].label = 'Changed';
   name.childNodes[0].data = 'Changed';
@@ -268,6 +268,18 @@ test('Add photos freezes visible upload labels, errors and progress without read
     'Retry', 'Upload 1 photo', 'Winter · Jan 3, 9:00 AM', 'Published'
   ].join('\n'));
   assert.doesNotMatch(f.calls[0].options.body, /PRIVATE|Changed|visiblePhotos/);
+});
+
+test('reopening Add photos refreshes only receipt IDs before submitting a new report', async t => {
+  const f = await fixture(t, {mount:true, path:'/add-photos/', view:'main', stored:[uuid(1)]});
+  f.fields.push(field('#create input#title', '', {type:'text', value:'Unsubmitted album'}));
+  f.open();
+  f.note.value = 'Unsubmitted draft';
+  f.close();
+  f.open();
+  assert.deepEqual(f.calls.map(request => request.body), [{receipts:[uuid(1)]}, {receipts:[uuid(1)]}]);
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.note.value, 'Unsubmitted draft');
 });
 
 test('blocked storage still allows a visible draft album and excludes unrelated fields', async t => {

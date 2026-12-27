@@ -192,7 +192,9 @@ function createDialog(snapshot) {
     dialog.scrollTop = 0;
     if (submit.hidden) close.focus();
     else note.focus();
-    if (!uploading) refresh();
+    // Only successful receipt IDs leave the browser on open. The captured
+    // screen and draft are sent exclusively by the form submit handler.
+    refresh();
   };
 }
 
