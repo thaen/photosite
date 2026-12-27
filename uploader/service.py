@@ -351,13 +351,66 @@ def exchange(db, data):
 
 
 def keepsake_db(intake):
-    """Permanent library, independent of photo jobs and cleanup of transfer slots."""
+    """Library index and temporary spool until both S3 receipts are verified."""
     db = sqlite3.connect(Path(intake).with_name("keepsakes.sqlite3"), timeout=20)
     db.row_factory = sqlite3.Row
     db.execute("""CREATE TABLE IF NOT EXISTS items(
         id TEXT UNIQUE NOT NULL, title TEXT, filename TEXT, kind TEXT, size INTEGER,
         created INTEGER, preview TEXT, digest TEXT, data BLOB NOT NULL)""")
+
+    def needs_upgrade():
+        return "published" not in {r["name"] for r in db.execute("PRAGMA table_info(items)")}
+
+    if needs_upgrade():
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if needs_upgrade():
+                db.execute("ALTER TABLE items ADD COLUMN published INTEGER NOT NULL DEFAULT 0")
     return db
+
+
+def publisher_exchange(intake, data):
+    """Private worker exchange only. The web API cannot confirm publication."""
+    if "published_keepsake" in data:
+        ident, digest = data["published_keepsake"]
+        with closing(keepsake_db(intake)) as db, db:
+            # Release the temporary bytes atomically. A repeated receipt is harmless.
+            updated = db.execute(
+                "UPDATE items SET published=1, data=zeroblob(0) WHERE id=? AND digest=?",
+                (ident, digest),
+            )
+            if updated.rowcount != 1:
+                raise ValueError("Publication receipt does not match")
+        return {"ok": True}
+    result = {}
+    if "pending_keepsakes" not in data:
+        with closing(database(intake)) as db, db:
+            result = exchange(db, data)
+    if not data or "pending_keepsakes" in data:
+        with closing(keepsake_db(intake)) as db:
+            rows = db.execute("""SELECT id, title, filename, kind, size, created, preview, digest
+                                 FROM items WHERE published=0 ORDER BY rowid""")
+            result["keepsakes"] = [dict(row) for row in rows]
+    return result
+
+
+def export_keepsake(intake, ident, output):
+    if not valid_id(ident):
+        raise ValueError("Invalid transfer ID")
+    with closing(keepsake_db(intake)) as db:
+        db.execute("BEGIN")
+        item = db.execute("SELECT rowid, size FROM items WHERE id=? AND published=0",
+                          (ident,)).fetchone()
+        if not item:
+            raise ValueError("No pending item")
+        if item["size"]:
+            with db.blobopen("items", "data", item["rowid"], readonly=True) as body:
+                while chunk := body.read(256 * 1024):
+                    output.write(chunk)
+
+
+def static_url(item):
+    return "/static/keepsakes/" + item["id"] + (".txt" if item["kind"] == "letter" else ".bin")
 
 
 def preview_type(header):
@@ -465,8 +518,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, photo_icon(size), "image/png")
         if self.path == "/keepsakes/items":
             with closing(keepsake_db(self.server.db_path)) as db:
-                rows = db.execute("SELECT id, title, filename, kind, size, created, preview FROM items ORDER BY created DESC, rowid DESC")
-                return self.reply(200, {"items": [dict(row) for row in rows]})
+                rows = db.execute("""SELECT id, title, filename, kind, size, created, preview, published
+                                     FROM items ORDER BY created DESC, rowid DESC""")
+                items = [{**row, "url": static_url(row) if row["published"] else None} for row in rows]
+                return self.reply(200, {"items": items})
         resource = re.fullmatch(r"/keepsakes/(download|read|preview)/([a-f0-9]{32})", self.path)
         if resource:
             return self.serve_keepsake(*resource.groups())
@@ -487,12 +542,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def serve_keepsake(self, action, ident):
         with closing(keepsake_db(self.server.db_path)) as db:
+            # Hold a consistent view if the publisher finishes during a download.
+            db.execute("BEGIN")
             item = db.execute(
-                "SELECT rowid,kind,filename,size,preview FROM items WHERE id=?", (ident,)
+                "SELECT rowid,id,kind,filename,size,preview,published FROM items WHERE id=?", (ident,)
             ).fetchone()
             if (not item or (action == "read" and item["kind"] != "letter")
                     or (action == "preview" and not item["preview"])):
                 return self.reply(404, {})
+            if item["published"]:
+                # Keep earlier links and already open tabs working after transfer.
+                self.send_response(302)
+                self.send_header("Location", static_url(item))
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
             mime = {"read": "text/plain; charset=utf-8", "preview": item["preview"],
                     "download": "application/octet-stream"}[action]
             self.send_response(200)
@@ -550,13 +615,13 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     os.umask(0o077)
     if sys.argv[1:] == ["exchange"]:
-        with closing(database()) as db, db:
-            result = exchange(db, json.load(sys.stdin))
-        print(json.dumps(result))
+        print(json.dumps(publisher_exchange(STATE, json.load(sys.stdin))))
+    elif sys.argv[1:] == ["export"]:
+        export_keepsake(STATE, sys.stdin.read(33), sys.stdout.buffer)
     elif sys.argv[1:] == ["serve"]:
         keepsake_db(STATE).close()
         server = ThreadingHTTPServer(("127.0.0.1", 8814), Handler)
         server.db_path = STATE
         server.serve_forever()
     else:
-        raise SystemExit("Expected serve or exchange")
+        raise SystemExit("Expected serve, exchange or export")

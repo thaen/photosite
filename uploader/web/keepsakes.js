@@ -151,7 +151,7 @@ function entry(item) {
     if (!details.open || details.querySelector('.detail')) return;
     const content = node('div', '', 'detail');
     const link = node('a', 'Download ' + item.filename);
-    link.href = '/keepsakes/download/' + item.id;
+    link.href = item.url || '/keepsakes/download/' + item.id;
     link.download = item.filename;
     content.append(link);
     details.append(content);
@@ -159,7 +159,10 @@ function entry(item) {
       const text = node('p', 'Opening letter…', 'letter');
       content.prepend(text);
       try {
-        const res = await request('/keepsakes/read/' + item.id);
+        // Publication may finish while the library is open. Follow the
+        // same-origin redirect to the immutable letter in that case.
+        const res = await request(item.url || '/keepsakes/read/' + item.id, {redirect:'follow'});
+        if (!res.headers.get('Content-Type')?.startsWith('text/plain')) throw Error();
         text.textContent = await res.text();
       } catch {
         text.textContent = 'Couldn’t open the letter. Close it and try again.';
@@ -168,7 +171,7 @@ function entry(item) {
     } else if (item.preview) {
       const img = node('img');
       img.alt = item.title;
-      img.src = '/keepsakes/preview/' + item.id;
+      img.src = item.url || '/keepsakes/preview/' + item.id;
       img.onerror = () => img.remove();
       content.prepend(img);
     }

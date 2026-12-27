@@ -338,6 +338,91 @@ class KeepsakeTests(unittest.TestCase):
         self.assertEqual(self.call('/add-photos/sw.js')[1], service.SHARE_WORKER)
 
 
+    def test_transfer_keeps_links_valid_and_releases_only_confirmed_bytes(self):
+        from contextlib import closing
+
+        intake = self.server.db_path
+        note, picture = "A letter.\n\n♥".encode(), service.photo_icon(192)
+        self.upload(note, kind='letter', filename='Letter.txt')
+        self.upload(picture, ident='2' * 32, filename='Winter.png')
+        self.upload(b'', ident='3' * 32)
+        buckets = StaticBuckets()
+
+        def exchange(data):
+            return service.publisher_exchange(intake, data)
+
+        def fetch(ident):
+            buf = BytesIO()
+            service.export_keepsake(intake, ident, buf)
+            return buf.getvalue()
+
+        jobs = exchange({})['keepsakes']
+        self.assertEqual(len(jobs), 3)
+        self.assertEqual([fetch(job['id']) for job in jobs], [note, picture, b''])
+        with self.assertRaises(ValueError):
+            exchange({'published_keepsake': ['1' * 32, 'bad receipt']})
+        self.assertEqual(fetch('1' * 32), note)
+        self.assertEqual(worker.hourly_keepsakes(intake.parent, buckets, exchange, fetch), 0)
+        self.assertFalse(exchange({})['keepsakes'])
+        with closing(service.keepsake_db(intake)) as db:
+            self.assertEqual(db.execute("SELECT SUM(length(data)) FROM items").fetchone()[0], 0)
+        with self.assertRaises(ValueError):
+            fetch('1' * 32)
+        for action, ident, extension, body in (
+            ('read', '1' * 32, '.txt', note),
+            ('preview', '2' * 32, '.bin', picture),
+            ('download', '3' * 32, '.bin', b''),
+        ):
+            headers, raw = self.call('/keepsakes/' + action + '/' + ident)
+            self.assertEqual((headers['status'], raw), (302, b''))
+            key = 'static/keepsakes/' + ident + extension
+            self.assertEqual(headers['Location'], '/' + key)
+            self.assertEqual(buckets.objects[gallery.LIVE, key]['Body'], body)
+            self.assertEqual(buckets.objects[gallery.ORIGINALS, key]['Body'], body)
+        self.assertEqual(self.call('/keepsakes/read/' + '2' * 32)[0]['status'], 404)
+        self.assertEqual(self.upload(note, kind='letter', filename='Letter.txt')[0]['status'], 200)
+        self.assertFalse(exchange({})['keepsakes'])
+        listing = json.loads(self.call('/keepsakes/items')[1])['items']
+        self.assertEqual(len(listing), 3)
+        self.assertTrue(all(item['url'].startswith('/static/keepsakes/') for item in listing))
+        self.assertTrue(all('digest' not in item for item in listing))
+
+    def test_upgrade_preserves_pending_items_and_immediate_intake(self):
+        import sqlite3
+        from contextlib import closing
+        from functools import partial
+        from unittest.mock import patch
+        from types import SimpleNamespace
+
+        intake = self.server.db_path
+        body = b'old'
+        with closing(sqlite3.connect(intake.with_name("keepsakes.sqlite3"))) as db, db:
+            db.execute("""CREATE TABLE items(
+                id TEXT UNIQUE NOT NULL, title TEXT, filename TEXT, kind TEXT, size INTEGER,
+                created INTEGER, preview TEXT, digest TEXT, data BLOB NOT NULL)""")
+            db.execute("INSERT INTO items VALUES(?,?,?,?,?,?,?,?,?)",
+                       ('a'*32, 'Title', 'a.bin', 'file', 3, 23, '', hashlib.sha256(body).hexdigest(), body))
+        buckets = StaticBuckets()
+
+        def exchange(data):
+            result = service.publisher_exchange(intake, data)
+            result['needed'] = {}
+            result['baseline'] = None
+            return result
+
+        def fetch(ident):
+            output = BytesIO()
+            service.export_keepsake(intake, ident, output)
+            return output.getvalue()
+
+        with closing(gallery.connect(intake.parent)) as db, patch.object(
+            worker, 'send_keepsakes', partial(worker.send_keepsakes, fetch=fetch)
+        ), patch.object(gallery, 'run', side_effect=AssertionError('unexpected gallery build')):
+            worker.cycle(intake.parent, db, SimpleNamespace(client=buckets), exchange)
+        self.assertEqual(buckets.objects[gallery.LIVE, 'static/keepsakes/'+'a'*32+'.bin']['Body'], body)
+        self.assertFalse(exchange({})['keepsakes'])
+
+
 class StaticBuckets:
     """S3 fixture with create-only PUT and list-only access to site objects."""
     def __init__(self):

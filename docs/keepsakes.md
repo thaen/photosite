@@ -13,12 +13,31 @@ is 50 MiB per file. Letters are UTF-8 text. A retry with the same receipt
 and content resolves to the same item. All activated family members can
 read the collection. Recent titles appear alongside the original links.
 
-The Photos service stores Keepsakes in the persistent Lightsail file
-`/var/lib/photos-upload/keepsakes.sqlite3` outside all release directories.
-It is independent of the photo originals bucket and gallery cleanup.
-Keep the database when replacing the application and use SQLite's backup
-API for any live copy. No off-host backup is configured by this release.
-Never serve the database or log file contents, letters, or upload metadata.
+## Storage and recovery
+
+The upload service on Lightsail makes new files and letters immediately
+available to the family. It keeps an index and temporary transfer data in
+`/var/lib/photos-upload/keepsakes.sqlite3`. Keep that database across releases.
+The private SSH exchange lets the [Mac publisher](../GALLERY_INGEST.md) pick
+up pending items every 25 seconds while logged in and awake. The hourly job
+also drains the queue and repairs missing static copies from Originals.
+If the Mac is offline, uploads wait on Lightsail and remain readable there.
+
+The Mac checks the length and SHA-256 before writing each item unchanged to
+`static/keepsakes/<id>.bin` in Originals. Letters use `.txt` and UTF-8.
+The matching key in the private site bucket is the permanent download URL.
+The original filename comes from the attachment header. Titles, timestamps,
+filenames, sizes, SHA-256 and types are preserved in a separate private JSON
+record in Originals at `keepsakes-index/<id>.json`. Never publish that index.
+The service drops the temporary bytes only after both object receipts match.
+Older links redirect to the static URL after publication. Existing hand-built
+keepsake pages and the photo processing pipeline are independent.
+
+For recovery, preserve the staging database with SQLite's backup API. An
+item with `published=0` may still have its sole copy there. For a missing
+published index row, verify the Originals record's ID, size and digest against
+the file, confirm the site copy, then restore the record as published with an
+empty blob. Never overwrite pending records. Replaying a receipt is safe.
 
 Release through Factory. The gallery route checks Tally first. Only the
 existing same-origin upload endpoint accepts writes. A binary request has
