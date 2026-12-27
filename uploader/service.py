@@ -4,9 +4,12 @@ import json
 import os
 import re
 import sqlite3
+import struct
 import sys
 import time
+import zlib
 from contextlib import closing
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -15,6 +18,102 @@ WEB = Path(__file__).with_name("web")
 ROOT = "/add-photos/"
 STATE = Path("/var/lib/photos-upload/intake.sqlite3")
 MAX_BYTES = 50 * 1024 * 1024
+MANIFEST = {
+    "name": "Family Photos",
+    "short_name": "Photos",
+    "id": ROOT,
+    "start_url": ROOT,
+    "scope": ROOT,
+    "display": "standalone",
+    "theme_color": "#073e50",
+    "background_color": "#fffdf6",
+    "icons": [
+        {"src": f"{ROOT}icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
+        for size in (192, 512)
+    ],
+    "share_target": {
+        "action": ROOT + "share",
+        "method": "POST",
+        "enctype": "multipart/form-data",
+        "params": {
+            "files": [{
+                "name": "photos",
+                "accept": ["image/jpeg", "image/heic", "image/heif", ".jpg", ".jpeg", ".heic", ".heif"],
+            }]
+        },
+    },
+}
+
+# The intake release ships this module and the three existing web assets.
+# Keep shares in this browser profile's worker only. waitUntil bridges a cold
+# navigation without saving originals to disk or sending them to an open tab.
+SHARE_WORKER = rb"""
+const home = new URL('/add-photos/', self.location.origin);
+const pending = new Map();
+self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+
+async function receive(request) {
+  if (!/^multipart\/form-data\s*;/i.test(request.headers.get('Content-Type'))) throw new Error();
+  const form = await request.formData();
+  const files = form.getAll('photos').filter(file => file instanceof File);
+  if (!files.length) throw new Error();
+  const id = crypto.randomUUID().replaceAll('-', '');
+  const ttl = 60000;
+  const done = new Promise(resolve => {
+    const finish = () => {
+      pending.delete(id);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(finish, ttl);
+    pending.set(id, { files, finish, expires: Date.now() + ttl });
+  });
+  return { fragment: '#android=' + id, done };
+}
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+  if (request.method !== 'POST' || request.url !== home.href + 'share') return;
+  // Always answer locally, including malformed or empty shares.
+  const handoff = receive(request).catch(() => ({ fragment: '#android=failed' }));
+  event.respondWith(handoff.then(({ fragment }) => Response.redirect(home.href + fragment, 303)));
+  event.waitUntil(handoff.then(({ done }) => done));
+});
+
+self.addEventListener('message', event => {
+  const port = event.ports[0];
+  if (!port || event.data?.type !== 'take-share' || !event.source?.url) return;
+  const url = new URL(event.source.url);
+  if (url.origin !== home.origin || url.pathname !== home.pathname ||
+      event.source.frameType !== 'top-level') return;
+  const share = pending.get(event.data.id);
+  share?.finish();
+  port.postMessage(share && Date.now() < share.expires ? share.files : []);
+});
+"""
+
+
+@lru_cache(maxsize=2)
+def photo_icon(size):
+    """RGB PNG of a sun and two peaks, without an imaging dependency."""
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    def pixel(x, y):
+        if (x - 66) ** 2 + (y - 34) ** 2 <= 10 ** 2:
+            return b"\xf4\xc3\x60"
+        if min(39 + abs(x - 38), 54 + abs(x - 66)) <= y <= 74:
+            return b"\xff\xfd\xf6"
+        return b"\x07\x3e\x50"
+
+    coords = [100 * (i + 0.5) / size for i in range(size)]
+    rows = b"".join(b"\0" + b"".join(pixel(x, y) for x in coords) for y in coords)
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header)
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 CAPACITY = {"normal": 128, "reserve": 512}
 RESERVED = {
     "family-app",
@@ -250,7 +349,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'self'; connect-src 'self' https://efj-originals-east-1.s3.us-east-1.amazonaws.com; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+            "default-src 'self'; connect-src 'self' https://troubles-roll-by.net "
+            "https://efj-originals-east-1.s3.us-east-1.amazonaws.com; img-src 'self' blob: data:; "
+            "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         )
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -258,6 +359,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == ROOT + "manifest.webmanifest":
+            return self.reply(200, MANIFEST, "application/manifest+json")
+        if self.path == ROOT + "sw.js":
+            return self.reply(200, SHARE_WORKER, "text/javascript")
+        for size in (192, 512):
+            if self.path == ROOT + f"icon-{size}.png":
+                return self.reply(200, photo_icon(size), "image/png")
         assets = {
             ROOT: ("index.html", "text/html; charset=utf-8"),
             ROOT + "upload.css": ("upload.css", "text/css"),

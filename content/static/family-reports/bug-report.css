@@ -11,7 +11,7 @@
   right: max(10px, env(safe-area-inset-right));
   border-radius: 12px;
   box-shadow: 0 2px 10px #0003;
-  background: #fffaf0;
+  background: #fffdf6;
 }
 .family-report-controls a,
 .family-report-controls .bug-report-button {
@@ -19,8 +19,8 @@
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 42px;
-  min-width: 42px;
+  min-height: 44px;
+  min-width: 44px;
   box-sizing: border-box;
   padding: 0 11px;
   margin: 0;
@@ -29,15 +29,15 @@
   font: 600 14px/1.2 system-ui, sans-serif;
   white-space: nowrap;
   cursor: pointer;
-  color: #21443c;
-  background: #fffaf0;
+  color: #073e50;
+  background: #fffdf6;
   text-decoration: none;
   box-shadow: none;
 }
 .family-report-controls .bug-report-button,
 .bug-report-dialog button[type=submit] {
-  color: white;
-  background: #235b4f;
+  color: #073e50;
+  background: #f4c360;
 }
 .family-report-controls a:hover,
 .family-report-controls button:hover,
@@ -81,18 +81,18 @@ body:has(family-menu:defined) .photostream + .column > .padded:first-child { pad
   overscroll-behavior: contain;
   padding: clamp(16px, 4vw, 24px);
   margin: auto;
-  border: 1px solid #31594e;
+  border: 1px solid #073e50;
   border-radius: 18px;
-  background: #fffaf0;
-  color: #213b32;
+  background: #fffdf6;
+  color: #103945;
   font: 16px/1.45 system-ui, sans-serif;
   text-align: left;
   overflow-wrap: anywhere;
   box-shadow: 0 16px 60px #0005;
 }
-.bug-report-dialog::backdrop { background: #122c29b8; }
+.bug-report-dialog::backdrop { background: #042430ba; }
 .bug-report-dialog form { display: block; margin: 0; }
-.bug-report-dialog h2 { font: 700 24px/1.2 system-ui, sans-serif; margin: 0; }
+.bug-report-dialog h2 { font: 700 24px/1.2 Georgia, serif; margin: 0; }
 .bug-report-dialog p { font: 14px/1.45 system-ui, sans-serif; margin: 10px 0; }
 .bug-report-dialog label { display: block; font-weight: 700; margin: 16px 0 8px; }
 .bug-report-dialog textarea {
@@ -100,12 +100,12 @@ body:has(family-menu:defined) .photostream + .column > .padded:first-child { pad
   box-sizing: border-box;
   width: 100%;
   padding: 10px;
-  border: 1px solid #66867d;
+  border: 1px solid #628691;
   border-radius: 10px;
   font: 16px/1.4 system-ui, sans-serif;
   resize: vertical;
   background: white;
-  color: #213b32;
+  color: #103945;
 }
 .bug-report-actions {
   display: flex;
@@ -117,16 +117,16 @@ body:has(family-menu:defined) .photostream + .column > .padded:first-child { pad
 .bug-report-dialog button {
   min-height: 44px;
   padding: 10px 16px;
-  border: 1px solid #31594e;
+  border: 1px solid #073e50;
   border-radius: 9px;
   background: white;
-  color: #264b3e;
+  color: #073e50;
   font: 600 15px/1.2 system-ui, sans-serif;
   cursor: pointer;
 }
 .bug-report-dialog [hidden] { display: none !important; }
 .bug-report-dialog button:disabled { opacity: .65; cursor: wait; }
-.bug-report-history { border-top: 1px solid #bccdc5; margin-top: 18px; }
+.bug-report-history { border-top: 1px solid #cadbdd; margin-top: 18px; }
 .bug-report-history h3 { margin: 14px 0 0; font-size: 16px; }
 .bug-report-history ul { padding: 0; margin: 0; list-style: none; }
 .bug-report-history li {
@@ -139,4 +139,128 @@ body:has(family-menu:defined) .photostream + .column > .padded:first-child { pad
   .bug-report-dialog { padding: 12px 16px; }
   .bug-report-dialog p, .bug-report-dialog label { margin: 6px 0; }
   .bug-report-dialog textarea { height: 76px; }
+}
+
+/* This stylesheet also reaches previously published pages. Leave the gallery
+   flex rows, thumbnail boxes and fullscreen slide sizing to styles.css. */
+body:has(.photostream, .gallery, .gal-nav) {
+  background: #fffdf6;
+  color: #073e50;
+  font-family: system-ui, sans-serif;
+}
+body:has(.gallery, .photostream) {
+  padding-bottom: calc(64px + env(safe-area-inset-bottom));
+}
+:where(.column, .gal-nav, body:has(.gallery)) a:focus-visible {
+  outline: 3px solid #bd5d0e;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px #fffdf6;
+}
+.gallery a:focus-visible img {
+  outline: 3px solid #f4c360;
+  outline-offset: -4px;
+}
+p.dark.lighttext {
+  background: #073e50;
+  color: #fffdf6;
+  text-indent: 0;
+  padding-inline: 10px;
+  border-left: 4px solid #f4c360;
+  font: 17px/1.25 Georgia, serif;
+}
+.row > .column {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.column .padded {
+  padding: 8px clamp(5px, 1.6vw, 18px);
+}
+.column .padded[style] {
+  background: #f9efd4 !important;
+}
+.column .header {
+  font: bold clamp(21px, 4vw, 30px)/1.3 Georgia, serif;
+}
+.column a {
+  display: inline-block;
+  padding-block: 6px;
+  max-width: 100%;
+  color: #075569;
+  font: 550 clamp(14px, 2.8vw, 16px)/1.35 system-ui, sans-serif;
+}
+.column a:hover,
+body > div:has(> p > a[href="/"]) a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+/* Older pages have inline styles on the Add photos link. */
+.column a[href="/add-photos/"],
+body > a[href^="/add-photos/"] {
+  min-height: 44px;
+  padding: 6px 10px !important;
+  background: #073e50 !important;
+  color: #fffdf6 !important;
+  box-shadow: inset 0 -3px #f4c360;
+  text-align: center;
+}
+@media (max-width: 440px) {
+  .column a { min-height: 40px; padding-block: 10px; }
+  .column a[href="/add-photos/"] {
+    margin-inline: 0 !important;
+    padding-inline: 5px !important;
+  }
+}
+body > div:has(> p > a[href="/"]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #073e50;
+  color: #fffdf6;
+  border-bottom: 3px solid #f4c360;
+}
+body > div:has(> p > a[href="/"]) > p {
+  text-indent: 0;
+  overflow-wrap: anywhere;
+  font: bold clamp(20px, 4vw, 30px)/1.2 Georgia, serif;
+}
+body > div > p > a[href="/"],
+.gal-nav a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font: 650 15px/1.2 system-ui, sans-serif;
+  background: #fffdf6;
+  color: #073e50;
+  text-transform: capitalize;
+}
+body.swipegallery,
+body:has(.gal-imgbox),
+.gal-imgbox.dark,
+.slides > .swipeable {
+  background: #042430;
+}
+.gal-nav {
+  z-index: 2;
+  bottom: max(10px, env(safe-area-inset-bottom));
+}
+.gal-prev { left: max(10px, env(safe-area-inset-left)); }
+.gal-next { right: max(10px, env(safe-area-inset-right)); }
+.gal-nav a {
+  background: #073e50ed;
+  color: #fffdf6;
+  border: 1px solid #f4c360;
+  box-shadow: 0 2px 8px #0004;
+  white-space: nowrap;
+}
+.gal-nav a:hover { color: #f4c360; }
+.gal-prev a, .gal-next a { font-size: 22px; }
+body:has(.gal-nav) .bug-report-floating {
+  top: max(10px, env(safe-area-inset-top));
+  bottom: auto;
+  right: calc(54px + env(safe-area-inset-right));
 }

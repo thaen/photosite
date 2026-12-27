@@ -37,7 +37,7 @@ function visible(element, exclusions = excluded + ', input, textarea, select') {
 
 // Only the uploader's displayed labels and states. Never walk previews, links,
 // file pickers or the list of unselected albums.
-const uploadExcluded = excluded + ', input:not(#title), textarea, select:not(#album)';
+const uploadExcluded = excluded + ', [data-share-name], input:not(#title), textarea, select:not(#album)';
 const uploadPrivate = /[#?\\]|\w+:\/|transfer|csrf|credential|base64|basic |key:|auth[-_ ]|[a-f0-9]{24,}/i;
 
 function uploadText() {
@@ -168,4 +168,8 @@ function snapshot() {
   return context;
 }
 
+// Published single-photo pages use <, > and H as the link text.
+document.querySelector('.gal-prev a')?.setAttribute('aria-label', 'Previous photo');
+document.querySelector('.gal-next a')?.setAttribute('aria-label', 'Next photo');
+document.querySelector('.gal-home a')?.setAttribute('aria-label', 'Back to gallery');
 registerBugReporter(snapshot);

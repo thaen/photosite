@@ -1,10 +1,10 @@
 :root {
   color-scheme: light;
-  --pine: #164c43;
-  --ink: #193e38;
-  --muted: #506b65;
-  --line: #d0ddd6;
-  --paper: #fcfbf6;
+  --teal: #073e50;
+  --ink: #103945;
+  --muted: #49646d;
+  --line: #cadbdd;
+  --paper: #fffdf6;
   font:
     16px/1.5 system-ui,
     sans-serif;
@@ -49,15 +49,15 @@ button,
   background: none;
   padding: 0;
 }
-button:not(.subtle) {
+main button:not(.subtle) {
   border-radius: 12px;
-  background: var(--pine);
+  background: var(--teal);
   color: white;
   padding: 0 22px;
   box-shadow: 0 2px 3px #16392f1a;
 }
-button:not(.subtle):hover {
-  background: #24695d;
+main button:not(.subtle):hover {
+  background: #125b70;
 }
 button:disabled {
   opacity: 0.55;
@@ -69,11 +69,11 @@ a:hover,
 }
 .subtle {
   font-size: 14px;
-  color: var(--pine);
+  color: var(--teal);
   white-space: nowrap;
 }
 :focus-visible {
-  outline: 3px solid #b65723;
+  outline: 3px solid #aa540a;
   outline-offset: 3px;
 }
 button svg,
@@ -85,7 +85,10 @@ button svg,
   stroke-linejoin: round;
 }
 header {
-  border-bottom: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+  background: var(--teal);
+  color: var(--paper);
+  border-bottom: 3px solid #f4c360;
 }
 nav,
 main {
@@ -104,6 +107,8 @@ li {
 nav {
   min-height: 68px;
   padding-right: 44px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 main {
   padding: clamp(26px, 5.3vw, 56px) 0 88px;
@@ -143,7 +148,7 @@ input {
   min-height: 48px;
   padding: 10px 14px;
   background: white;
-  border: 1px solid #a8bfb6;
+  border: 1px solid #70939c;
   border-radius: 10px;
 }
 #drop {
@@ -160,7 +165,7 @@ input {
   overflow: hidden;
 }
 #drop.over {
-  outline: 3px dashed var(--pine);
+  outline: 3px dashed var(--teal);
   outline-offset: 4px;
   background: #d8ede4;
 }
@@ -176,6 +181,13 @@ input {
 #choose {
   min-height: 50px;
 }
+button#send {
+  color: var(--teal);
+  background: #f4c360;
+}
+button#send:hover {
+  background: #ffda88;
+}
 small,
 footer,
 #status {
@@ -188,6 +200,33 @@ footer,
 }
 #notice {
   margin: 12px 0;
+}
+#sharing:not(:empty) {
+  border-left: 4px solid #f4c360;
+  padding: 8px 12px;
+  margin-bottom: 14px;
+  background: #fff3ce;
+}
+#setup {
+  margin-top: 18px;
+  border-block: 1px solid var(--line);
+  padding: 4px 0;
+}
+#setup summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 650;
+}
+#setup h2 {
+  font-size: 21px;
+}
+#setup p {
+  margin: 6px 0 16px;
+  max-width: 64ch;
+}
+#setup a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 #status:not(:empty) {
   margin: 16px 0;
@@ -212,7 +251,7 @@ li:last-child {
   border-bottom: 1px solid var(--line);
 }
 li > a {
-  color: #146752;
+  color: #075569;
   text-decoration: underline;
   font-size: 14px;
 }
@@ -248,7 +287,7 @@ progress {
   margin-top: 6px;
   height: 6px;
   width: 100%;
-  accent-color: var(--pine);
+  accent-color: var(--teal);
 }
 #bar {
   position: sticky;
@@ -282,10 +321,17 @@ footer {
     left: -12%;
     height: 125px;
   }
+  main:has(#queue:not([hidden])) #drop {
+    padding: 12px 6px;
+  }
+  main:has(#queue:not([hidden])) .lake {
+    display: none;
+  }
   #send {
     width: 100%;
   }
   .queue-title {
+    flex-wrap: wrap;
     gap: 8px;
   }
   h2 {

@@ -1,3 +1,15 @@
+// This script runs synchronously in the head. Keep the one-time capability
+// out of history, album selection, storage and the report module.
+function captureShare() {
+  const fragment = location.hash;
+  if (!/^#(?:share|android)=/i.test(fragment)) return;
+  window.history.replaceState(null, "", location.pathname + location.search);
+  return fragment;
+}
+document.addEventListener("DOMContentLoaded", initUploader.bind(null, captureShare()), {
+  once: true,
+});
+
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
@@ -23,7 +35,7 @@ const finished = (state) =>
 const albumName = (a) =>
   a === "photostream" ? "Photostream" : a.replaceAll("_", " ");
 const queue = [],
-  history = new Map(),
+  receipts = new Map(),
   active = new Set();
 let ids = [],
   busy = false,
@@ -73,14 +85,6 @@ function album() {
     ? $("album").value
     : $("title").value.trim().replace(/\s+/g, "_");
 }
-$("new").onclick = () => {
-  const create = $("create").hidden;
-  $("create").hidden = !create;
-  $("album").parentElement.hidden = create;
-  $("new").textContent = create ? "Cancel" : "+ New album";
-  (create ? $("title") : $("album")).focus();
-  notice();
-};
 function button(text, action) {
   const b = el("button", text, "subtle");
   b.type = "button";
@@ -117,7 +121,9 @@ function row(item, recent = false) {
         minute: "2-digit",
       })
     : item.file.name;
-  detail.append(el("strong", title));
+  const name = el("strong", title);
+  if (item.shared) name.setAttribute("data-share-name", "");
+  detail.append(name);
   const state = el(
     "span",
     item.error || labels[item.state],
@@ -150,6 +156,7 @@ function row(item, recent = false) {
 function remove(item) {
   if (item.preview) URL.revokeObjectURL(item.preview);
   queue.splice(queue.indexOf(item), 1);
+  if (!queue.length) $("sharing").textContent = "";
   draw();
 }
 function draw() {
@@ -169,26 +176,14 @@ function draw() {
   $("bar").hidden = !ready || busy;
   $("send").textContent =
     "Upload " + ready + " photo" + (ready === 1 ? "" : "s");
-  const recent = [...history.values()]
+  const recent = [...receipts.values()]
     .filter((h) => !queue.some((i) => i.id === h.id))
     .sort((a, b) => b.created - a.created);
   $("recent").hidden = !recent.length;
   $("history").replaceChildren(...recent.map((i) => row(i, true)));
   $("dismiss").hidden = !recent.some((h) => finished(h.state));
 }
-$("clear").onclick = () => {
-  for (const i of queue) if (i.preview) URL.revokeObjectURL(i.preview);
-  queue.length = 0;
-  draw();
-  refresh();
-};
-$("dismiss").onclick = () => {
-  ids = ids.filter((id) => !finished(history.get(id)?.state));
-  for (const id of history.keys()) if (!ids.includes(id)) history.delete(id);
-  persist();
-  draw();
-};
-function add(files) {
+function add(files, shared = false) {
   notice();
   for (const file of files) {
     let error = "";
@@ -200,6 +195,7 @@ function add(files) {
     if (!file.size || file.size > limit) error = "Choose a photo up to 50 MB.";
     const item = {
       file,
+      shared,
       id: crypto.randomUUID().replaceAll("-", ""),
       state: error ? "invalid" : "ready",
       error,
@@ -209,21 +205,6 @@ function add(files) {
   }
   draw();
 }
-$("choose").onclick = () => $("files").click();
-$("files").onchange = () => {
-  add($("files").files);
-  $("files").value = "";
-};
-$("drop").ondragover = (e) => {
-  e.preventDefault();
-  $("drop").classList.add("over");
-};
-$("drop").ondragleave = () => $("drop").classList.remove("over");
-$("drop").ondrop = (e) => {
-  e.preventDefault();
-  $("drop").classList.remove("over");
-  add(e.dataTransfer.files);
-};
 function post(item, form) {
   return new Promise((resolve, reject) => {
     if (form.url !== "https://efj-originals-east-1.s3.us-east-1.amazonaws.com/")
@@ -322,39 +303,10 @@ async function transfer(i) {
     draw();
   }
 }
-$("send").onclick = async () => {
-  if (busy) return;
-  const target = album();
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(target)) {
-    notice(
-      "Use a name up to 64 characters with letters, numbers, spaces or dashes.",
-    );
-    $("title").focus();
-    return;
-  }
-  const todo = queue.filter((i) => i.state === "ready");
-  for (const i of todo) i.album = target;
-  busy = true;
-  notice();
-  draw();
-  try {
-    const run = async () => {
-      while (todo.length) {
-        const i = todo.shift();
-        if (queue.includes(i)) await transfer(i);
-      }
-    };
-    await Promise.all([run(), run(), run()]);
-  } finally {
-    busy = false;
-    draw();
-    refresh();
-  }
-};
 let timer,
   refreshing = false,
   initialAlbum = location.hash.slice(1);
-async function refresh() {
+async function refresh(share) {
   if (refreshing) return;
   refreshing = true;
   clearTimeout(timer);
@@ -368,10 +320,15 @@ async function refresh() {
       $("album").value = initialAlbum;
       initialAlbum = "";
     }
+    // Only an activated page with access to the upload API can claim a share.
+    if (share) {
+      receiveShare(share);
+      share = undefined;
+    }
     if (ids.length) {
       const { jobs } = await api("status", { ids });
       for (const job of jobs) {
-        history.set(job.id, job);
+        receipts.set(job.id, job);
         const i = queue.find((q) => q.id === job.id);
         if (i && !active.has(i.id) && job.state !== "sending") {
           Object.assign(i, job, { error: "", retry: job.state === "failed" });
@@ -380,7 +337,7 @@ async function refresh() {
     }
     const waiting =
       queue.some((i) => ["uploaded", "processing"].includes(i.state)) ||
-      [...history.values()].some((i) => !finished(i.state));
+      [...receipts.values()].some((i) => !finished(i.state));
     $("status").textContent = !info.awake
       ? "The home Mac is offline. Uploaded photos will publish when it reconnects."
       : waiting
@@ -388,16 +345,158 @@ async function refresh() {
         : "";
     draw();
   } catch {
+    if (share) $("sharing").textContent = shareFailure;
     $("status").textContent = "Couldn’t refresh upload status. Reconnecting…";
   } finally {
     refreshing = false;
     timer = setTimeout(
       refresh,
-      [...history.values()].some((i) => !finished(i.state)) ? 6000 : 30000,
+      [...receipts.values()].some((i) => !finished(i.state)) ? 6000 : 30000,
     );
   }
 }
-document.addEventListener("visibilitychange", () => {
-  if (!document.hidden) refresh();
-});
-refresh();
+
+const shareFailure =
+  "Couldn’t open this share. Open Photos in this browser and share again, or choose photos here.";
+
+async function takePhoto(id) {
+  const response = await fetch("https://troubles-roll-by.net/api/photos-share-take", {
+    method: "POST",
+    credentials: "include",
+    redirect: "error",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    headers: { "Content-Type": "text/plain" },
+    body: id,
+    signal: AbortSignal.timeout(30000),
+  });
+  const type = response.headers.get("Content-Type")?.split(";")[0].trim();
+  if (!response.ok || type?.toLowerCase() !== "image/jpeg") throw new Error();
+  const blob = await response.blob();
+  if (!blob.size || blob.size > limit) throw new Error();
+  const bytes = new Uint8Array(await blob.slice(0, 3).arrayBuffer());
+  if (bytes[0] !== 255 || bytes[1] !== 216 || bytes[2] !== 255) throw new Error();
+  return [new File([blob], "Shared photo.jpg", { type: "image/jpeg" })];
+}
+
+function takeFiles(id) {
+  const worker = navigator.serviceWorker?.controller;
+  if (!worker) throw new Error();
+  const { port1, port2 } = new MessageChannel();
+  let timeout;
+  return new Promise((resolve, reject) => {
+    timeout = setTimeout(reject, 10000);
+    port1.onmessage = ({ data }) => resolve(data);
+    port1.onmessageerror = reject;
+    worker.postMessage({ type: "take-share", id }, [port2]);
+  }).finally(() => {
+    clearTimeout(timeout);
+    port1.close();
+  });
+}
+
+async function receiveShare(fragment) {
+  const status = $("sharing");
+  status.textContent = "Opening shared photos…";
+  try {
+    const ios = /^#share=([A-Za-z0-9_-]{32})$/.exec(fragment);
+    const android = /^#android=([a-f0-9]{32})$/.exec(fragment);
+    if (!ios && !android) throw new Error();
+    const files = ios ? await takePhoto(ios[1]) : await takeFiles(android[1]);
+    if (!files.length || !files.every(file => file instanceof File)) throw new Error();
+    add(files, true);
+    status.textContent = "Review the selection below, choose an album and tap Upload.";
+  } catch {
+    status.textContent = shareFailure;
+  }
+}
+
+function initUploader(incoming) {
+  $("new").onclick = () => {
+    const create = $("create").hidden;
+    $("create").hidden = !create;
+    $("album").parentElement.hidden = create;
+    $("new").textContent = create ? "Cancel" : "+ New album";
+    (create ? $("title") : $("album")).focus();
+    notice();
+  };
+  $("clear").onclick = () => {
+    for (const i of queue) if (i.preview) URL.revokeObjectURL(i.preview);
+    queue.length = 0;
+    $("sharing").textContent = "";
+    draw();
+    refresh();
+  };
+  $("dismiss").onclick = () => {
+    ids = ids.filter((id) => !finished(receipts.get(id)?.state));
+    for (const id of receipts.keys()) if (!ids.includes(id)) receipts.delete(id);
+    persist();
+    draw();
+  };
+  $("choose").onclick = () => $("files").click();
+  $("files").onchange = () => {
+    add($("files").files);
+    $("files").value = "";
+  };
+  $("drop").ondragover = (e) => {
+    e.preventDefault();
+    $("drop").classList.add("over");
+  };
+  $("drop").ondragleave = () => $("drop").classList.remove("over");
+  $("drop").ondrop = (e) => {
+    e.preventDefault();
+    $("drop").classList.remove("over");
+    add(e.dataTransfer.files);
+  };
+  $("send").onclick = async () => {
+    if (busy) return;
+    const target = album();
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(target)) {
+      notice(
+        "Use a name up to 64 characters with letters, numbers, spaces or dashes.",
+      );
+      $("title").focus();
+      return;
+    }
+    const todo = queue.filter((i) => i.state === "ready");
+    for (const i of todo) i.album = target;
+    $("sharing").textContent = "";
+    busy = true;
+    notice();
+    draw();
+    try {
+      const run = async () => {
+        while (todo.length) {
+          const i = todo.shift();
+          if (queue.includes(i)) await transfer(i);
+        }
+      };
+      await Promise.all([run(), run(), run()]);
+    } finally {
+      busy = false;
+      draw();
+      refresh();
+    }
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) refresh();
+  });
+  window.addEventListener("hashchange", async () => {
+    const share = captureShare();
+    if (!share) return;
+    try {
+      await api("albums");
+      receiveShare(share);
+    } catch {
+      $("sharing").textContent = shareFailure;
+    }
+  });
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/add-photos/sw.js", { scope: "/add-photos/" })
+      .catch(() => {
+        $("install-status").textContent =
+          "Installation is unavailable right now. You can still choose photos here.";
+      });
+  }
+  refresh(incoming);
+}

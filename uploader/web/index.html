@@ -2,6 +2,10 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Remove private share fragments before loading other scripts. -->
+    <script src="upload.js"></script>
+    <meta name="theme-color" content="#073e50" />
+    <link rel="manifest" href="/add-photos/manifest.webmanifest" crossorigin="use-credentials" />
     <meta
       name="viewport"
       content="width=device-width,initial-scale=1,viewport-fit=cover"
@@ -13,7 +17,6 @@
       type="module"
       src="/static/family-reports/photosite-report.js"
     ></script>
-    <script type="module" src="upload.js"></script>
   </head>
   <body>
     <header>
@@ -47,6 +50,7 @@
         <button id="new" class="subtle" type="button">+ New album</button>
       </div>
       <p id="notice" role="status" hidden></p>
+      <p id="sharing" role="status"></p>
       <div id="drop">
         <svg
           class="lake"
@@ -141,6 +145,18 @@
         </div>
         <ul id="history"></ul>
       </section>
+      <details id="setup">
+        <summary>Share from your phone</summary>
+        <h2>Android</h2>
+        <p>Open Add photos in Chrome. From the menu, choose Add to Home screen,
+          then Install. In your gallery, select one or more photos and tap
+          Share, then Photos.</p>
+        <p id="install-status" role="status"></p>
+        <h2>iPhone</h2>
+        <p><a href="https://troubles-roll-by.net/?photos-setup">Set up Share with Photos</a>
+          in Shortcuts. In Photos, open a photo, tap Share, then Share with Photos.</p>
+        <p>Review your selection here, choose an album and tap Upload.</p>
+      </details>
       <footer>
         Originals are saved privately. Photos appear in the family gallery after
         processing, ordered by the date taken.

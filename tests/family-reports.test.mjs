@@ -58,6 +58,10 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   const images = [photo('/trips/large/1.jpg?key=PRIVATE#token')];
   const text = [{data:'Summer trip'}];
   document.selectors[view] = new Element();
+  if (view === '.gal-imgbox') {
+    for (const selector of ['.gal-prev a', '.gal-next a', '.gal-home a'])
+      document.selectors[selector] = new Element();
+  }
   if (mount) document.selectors['[data-family-report-nav]'] = nav;
   document.body = body;
   document.createElement = tag => ({dialog, 'family-menu':controls})[tag] ?? new Element();
@@ -247,6 +251,9 @@ test('Add photos freezes visible upload labels, errors and progress without read
     field('#create input#title', '', {hidden:true, get value() { return 'PRIVATE'; }}),
     field('#clear', 'PRIVATE', {getBoundingClientRect:() => ({...rect, top:800})}),
     field('#files', 'PRIVATE'), field('#items .preview', 'PRIVATE'),
+    field('#items .detail strong', 'PRIVATE.jpg', {
+      closest:query => query.includes('[data-share-name]')
+    }),
     ...['blob:PRIVATE', 'data:image/png;base64,PRIVATE', 'photo.jpg#PRIVATE', '/a?key=PRIVATE',
       'Bearer PRIVATE', 'transfer PRIVATE', 'receipt PRIVATE', 'token: PRIVATE', 'a'.repeat(32)]
       .map(value => field('#items .detail strong', value)));
@@ -330,6 +337,11 @@ for (const [view, path, screen] of [
 ]) {
   test('report controls and screen context on ' + screen, async t => {
     const f = await fixture(t, {view, path});
+    if (screen === 'photo') {
+      const labels = ['.gal-prev a', '.gal-next a', '.gal-home a']
+        .map(selector => document.querySelector(selector).attributes['aria-label']);
+      assert.deepEqual(labels, ['Previous photo', 'Next photo', 'Back to gallery']);
+    }
     f.open();
     f.note.value = 'Layout issue';
     await f.send();
