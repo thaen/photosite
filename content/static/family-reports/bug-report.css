@@ -71,7 +71,18 @@ body.swipegallery family-menu.family-report-controls:defined,
 body:has(.gal-imgbox) family-menu.family-report-controls:defined { position: fixed; }
 /* Existing generated album pages have a right-floated home link. */
 body:has(family-menu:defined) > div:first-child:has(> p > a[href="/"]) { margin-right: 60px; }
-body:has(family-menu:defined) .photostream + .column > .padded:first-child { padding-right: 64px; }
+/* Only the heading shares a row with the menu. Keep the full album column. */
+body:has(family-menu:defined) .photostream + .column > .padded:first-child > .header {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding-right: 54px;
+  font-size: clamp(16px, 5vw, 24px);
+  white-space: nowrap;
+}
+@media (max-width: 359px) {
+  .row .column .header { font-size: 19px; }
+}
 .bug-report-dialog {
   box-sizing: border-box;
   width: min(480px, calc(100vw - 24px));
