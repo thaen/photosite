@@ -101,6 +101,10 @@ function historyFor(dialog) {
 }
 
 function createDialog(snapshot) {
+  const uploading = location.pathname.startsWith('/add-photos/');
+  const included = uploading
+    ? 'visible album or draft title, filenames, controls, progress, errors, recent uploads, layout and browser details'
+    : 'visible text, photo paths, layout and browser details';
   const dialog = document.createElement('dialog');
   dialog.className = 'bug-report-dialog';
   dialog.setAttribute('aria-labelledby', 'bug-report-title');
@@ -108,7 +112,7 @@ function createDialog(snapshot) {
   dialog.innerHTML = `
     <form>
       <h2 id="bug-report-title">Report bug</h2>
-      <p id="bug-report-info">Sending starts an automatic repair. We include a snapshot of your screen’s visible text, photo paths, layout and browser details from when you opened this form. No photo files are sent.</p>
+      <p id="bug-report-info">Sending starts an automatic repair. We include a snapshot of your screen’s ${included} from when you opened this form. No photo files are sent.</p>
       <label for="bug-report-note">What went wrong?</label>
       <textarea id="bug-report-note" name="note" rows="4" maxlength="2000" required autofocus></textarea>
       <p class="bug-report-status" role="status"></p>
@@ -188,7 +192,7 @@ function createDialog(snapshot) {
     dialog.scrollTop = 0;
     if (submit.hidden) close.focus();
     else note.focus();
-    refresh();
+    if (!uploading) refresh();
   };
 }
 

@@ -61,7 +61,9 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   if (mount) document.selectors['[data-family-report-nav]'] = nav;
   document.body = body;
   document.createElement = tag => ({dialog, div:controls})[tag] ?? new Element();
-  document.querySelectorAll = selector => selector === 'img' ? images : [];
+  const fields = [];
+  document.querySelectorAll = selector => selector === 'img' ? images :
+    fields.filter(field => selector.split(', ').includes(field.selector));
   document.createTreeWalker = () => {
     assert.ok(!dialog.open, 'capture precedes showModal');
     const nodes = text.map(({data, hidden, offscreen}) => ({
@@ -83,7 +85,7 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
     }
   };
   const globals = {
-    getComputedStyle:() => ({visibility:'visible', opacity:'1'}),
+    getComputedStyle:() => ({visibility:'visible', opacity:'1'}), Node:{TEXT_NODE:3},
     location, document, NodeFilter:{SHOW_TEXT:4}, innerWidth:360, innerHeight:640, scrollX:0, scrollY:48,
     localStorage:storage, navigator:{userAgent:'Fixture', language:'en', onLine:true},
     fetch:async (url, options) => {
@@ -104,7 +106,7 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   t.after(() => { if (dialog.open) dialog.close(); });
   return {
     open:button.onclick, close:close.onclick, send:() => form.onsubmit({preventDefault(){}}),
-    dialog, note, submit, status, list, history, calls, replies, writes, storage, text, images
+    dialog, note, submit, status, list, history, calls, replies, writes, storage, text, images, fields
   };
 }
 
@@ -218,14 +220,70 @@ test('history is automatic, bounded, validated and independent of sending', asyn
   assert.ok(!JSON.stringify(f.list).includes(uuid(0)));
 });
 
-test('blocked storage cannot prevent filing or expose upload fields', async t => {
+function field(selector, data, properties = {}) {
+  return {
+    selector, childNodes:[{nodeType:3, data}],
+    matches:query => selector === query || selector.endsWith(' ' + query),
+    closest:query => query.includes('[hidden]') && properties.hidden,
+    getBoundingClientRect:() => rect,
+    ...properties
+  };
+}
+
+test('Add photos freezes visible upload labels, errors and progress without reading private state', async t => {
+  const f = await fixture(t, {mount:true, path:'/add-photos/', view:'main', stored:[uuid(1)]});
+  const album = field('select#album', 'PRIVATE', {selectedOptions:[{label:'Lake trip', value:'PRIVATE'}]});
+  const progress = field('#items .detail progress', '', {position:0.42});
+  const name = field('#items .detail strong', 'Sunset.jpg');
+  f.fields.push(album, field('#new', '+ New album'), field('#notice', 'Choose a smaller file'),
+    field('#choose', 'Choose photos'), field('#status', 'Reconnecting…'), field('#count', '2 photos'),
+    name, field('#items .detail span', 'Uploading · 42%'), progress,
+    field('#items .detail strong', 'Tree.heic'), field('#items .detail span', 'Upload interrupted'),
+    field('#items .detail progress', '', {position:0.25}),
+    field('#items li > button', 'Retry'), field('#send', 'Upload 1 photo'),
+    field('#history .detail strong', 'Winter · Jan 3, 9:00 AM'), field('#history .detail span', 'Published'),
+    field('#create input#title', '', {hidden:true, get value() { return 'PRIVATE'; }}),
+    field('#clear', 'PRIVATE', {getBoundingClientRect:() => ({...rect, top:800})}),
+    field('#files', 'PRIVATE'), field('#items .preview', 'PRIVATE'),
+    ...['blob:PRIVATE', 'data:image/png;base64,PRIVATE', 'photo.jpg#PRIVATE', '/a?key=PRIVATE',
+      'Bearer PRIVATE', 'transfer PRIVATE', 'receipt PRIVATE', 'token: PRIVATE', 'a'.repeat(32)]
+      .map(value => field('#items .detail strong', value)));
+  let reads = 0;
+  f.storage.getItem = () => { reads++; return '[]'; };
+  f.open();
+  assert.match(f.dialog.innerHTML, /draft title, filenames/);
+  assert.equal(reads, 0);
+  assert.equal(f.calls.length, 0);
+  album.selectedOptions[0].label = 'Changed';
+  name.childNodes[0].data = 'Changed';
+  progress.position = 1;
+  f.note.value = 'Stuck';
+  await f.send();
+  const {context} = f.calls[0].body;
+  assert.equal(context.details.screen, 'add photos');
+  assert.equal(context.path, '/add-photos/');
+  assert.equal(context.screenText, [
+    'Lake trip', '+ New album', 'Choose a smaller file', 'Choose photos', 'Reconnecting…',
+    '2 photos', 'Sunset.jpg', 'Uploading · 42%', 'Tree.heic', 'Upload interrupted', '25%',
+    'Retry', 'Upload 1 photo', 'Winter · Jan 3, 9:00 AM', 'Published'
+  ].join('\n'));
+  assert.doesNotMatch(f.calls[0].options.body, /PRIVATE|Changed|visiblePhotos/);
+});
+
+test('blocked storage still allows a visible draft album and excludes unrelated fields', async t => {
   const f = await fixture(t, {mount:true, path:'/add-photos/', view:'main'});
   f.storage.getItem = () => { throw Error('blocked'); };
   f.text.push({data:'private upload title'});
+  f.fields.push(field('select#album', '', {hidden:true}),
+    field('#create input#title', '', {type:'text', value:'Winter break'}),
+    field('#notice', 'Use a shorter name'), field('#status', 'x '.repeat(2500)));
   f.open();
   f.note.value = 'No progress';
   await f.send();
   assert.equal(f.calls.length, 1);
+  const {screenText} = f.calls[0].body.context;
+  assert.ok(screenText.startsWith('Winter break\nUse a shorter name\n'));
+  assert.equal(screenText.length, 4000);
   assert.doesNotMatch(f.calls[0].options.body, /private upload title|visiblePhotos/);
   assert.ok(f.status.textContent.includes(reference));
   assert.equal(f.writes.length, 0);

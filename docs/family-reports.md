@@ -19,7 +19,13 @@ swipe identifier when available.
 The snapshot contains no screenshot or photo bytes. It skips hidden and
 editable fields, rejects sensitive paths and filters visible text for URLs
 and credential patterns. Links and image paths stay on the Photos origin
-and omit queries and fragments. Add photos omits page text and previews.
+and omit queries and fragments.
+
+On Add photos, the snapshot includes up to 4,000 characters from visible
+controls, the selected album or draft album title, notices, progress, and
+selected and recent upload rows including displayed filenames and errors.
+It skips previews, file inputs, transfer details and private upload records.
+Repair history on this screen loads after a successful submission.
 The reporter never reads cookies. Keep secrets out of the note.
 
 Closing the dialog keeps an unfinished draft in this page's memory. After an
@@ -40,7 +46,7 @@ same-origin credentials, no referrer and redirects disabled.
 - Only confirmed UUIDs are saved in localStorage under
   `photos.bugReportReceipts`, newest first, up to 20. Clearing site data
   removes this browser's history. Blocked storage does not prevent filing.
-- Opening the dialog or sending successfully checks saved receipts
+- Opening the gallery dialog or sending successfully checks saved receipts
   automatically with `{receipts: [...]}`. HTTP 200 returns `{reports: [...]}`
   with public ID, status and ISO update time. The dialog shows the local time
   and a readable label for queued, running, fixed, needs_attention or failed.

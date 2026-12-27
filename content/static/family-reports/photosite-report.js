@@ -25,11 +25,59 @@ function inView(rect) {
   return rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
 }
 
-function visible(element) {
-  if (element.closest('script, style, noscript, template, dialog, form, input, textarea, select, [contenteditable], [hidden], [aria-hidden="true"], .family-report-controls')) return false;
+const excluded = 'script, style, noscript, template, dialog, form, [contenteditable], [hidden], [aria-hidden="true"], .family-report-controls';
+
+function visible(element, exclusions = excluded + ', input, textarea, select') {
+  if (element.closest(exclusions)) return false;
   if (element.checkVisibility) return element.checkVisibility({opacityProperty:true, visibilityProperty:true});
   const style = getComputedStyle(element);
   return style.visibility === 'visible' && style.opacity !== '0';
+}
+
+// Only the uploader's displayed labels and states. Never walk previews, links,
+// file pickers or the list of unselected albums.
+const uploadExcluded = excluded + ', input:not(#title), textarea, select:not(#album)';
+const uploadPrivate = /[#?\\]|\w+:\/|transfer|csrf|credential|base64|basic |key:|auth[-_ ]|[a-f0-9]{24,}/i;
+
+function uploadText() {
+  const fields = document.querySelectorAll([
+    'main h1', '.album-row label', 'select#album', '#create input#title',
+    '#new', '#notice', '#choose', '#drop small', '#drop .desktop', '#status',
+    '#count', '#clear', '#send', '#recent h2', '#dismiss',
+    '#items .detail strong', '#history .detail strong',
+    '#items .detail span', '#history .detail span', '#items .detail progress',
+    '#items li > button', '#items li > a', '#history li > a'
+  ].join(', '));
+  const lines = [];
+  let size = 0;
+  for (const field of fields) {
+    if (size >= 4000) break;
+    if (!visible(field, uploadExcluded)) continue;
+    const rect = field.getBoundingClientRect();
+    if (!rect.width || !rect.height || !inView(rect)) continue;
+    let text;
+    if (field.matches('select#album')) {
+      text = field.selectedOptions[0]?.label;
+    } else if (field.matches('#create input#title')) {
+      if (field.type !== 'text') continue;
+      text = field.value;
+    } else if (field.matches('progress')) {
+      if (field.position < 0) continue;
+      text = Math.round(field.position * 100) + '%';
+      if (lines.at(-1) === 'Uploading · ' + text) continue;
+    } else {
+      // These labels are direct text, sometimes alongside an icon.
+      text = Array.from(field.childNodes).filter(node => node.nodeType === Node.TEXT_NODE)
+        .map(node => node.data).join('');
+    }
+    const line = text?.trim().replace(/\s+/g, ' ');
+    if (!line || uploadPrivate.test(line)) continue;
+    // Preserve the uploader's percentage while retaining the encoded-URL filter.
+    if (!safeText(line) && !/^(?:Uploading · )?(?:100|\d{1,2})%$/.test(line)) continue;
+    lines.push(line);
+    size += line.length + 1;
+  }
+  return lines.join('\n').slice(0, 4000);
 }
 
 function screenText() {
@@ -91,7 +139,11 @@ function snapshot() {
     },
     details:{screen, scroll:{x:scrollX, y:scrollY}}
   };
-  if (!path || screen === 'add photos') return context;
+  if (!path) return context;
+  if (screen === 'add photos') {
+    context.screenText = uploadText();
+    return context;
+  }
 
   const images = document.querySelectorAll('img');
   const slides = document.querySelector('.slides');
