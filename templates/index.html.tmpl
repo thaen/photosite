@@ -8,6 +8,7 @@
     <DIV class="padded">
       <SPAN class=header>Photos.</SPAN><BR/>
 <a href="/add-photos/" style="display:inline-flex;align-items:center;justify-content:center;margin:6px 3px 12px;padding:9px 12px;border-radius:10px;background:#164c43;color:#fff;font:600 14px/1.6 system-ui,sans-serif">+ Add photos</a><br>
+      <a href="/keepsakes/#add" class="add-keepsake">+ Add keepsake</a><br/>
       {% for gallery in galleries %}
       <A HREF="/{{ gallery.dir }}/">{{ gallery.name }}</A><BR/>
       {% endfor %}
@@ -15,8 +16,7 @@
     
     <DIV style="background-color:#eee; text-align:left;" class="padded">
       <SPAN class=header>Keepsakes.</SPAN><BR/>
-      <a href="/keepsakes/#add" class="add-keepsake">+ Add keepsake</a><br/>
-      <a href="/keepsakes/" class="view-keepsakes">All keepsakes →</a><br/>
+      <a href="/keepsakes/" class="view-keepsakes">All keepsakes &rarr;</a><br/>
       <div id="recent-keepsakes" data-private></div>
       <A HREF="/static/ethan_santa_letter.html">ethan's santa letter</A><br/>
       <A HREF="/static/emma_santa_letter.html">emma's santa letter</A><br/>

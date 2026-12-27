@@ -554,6 +554,7 @@ if __name__ == "__main__":
             result = exchange(db, json.load(sys.stdin))
         print(json.dumps(result))
     elif sys.argv[1:] == ["serve"]:
+        keepsake_db(STATE).close()
         server = ThreadingHTTPServer(("127.0.0.1", 8814), Handler)
         server.db_path = STATE
         server.serve_forever()

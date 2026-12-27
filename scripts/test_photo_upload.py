@@ -247,3 +247,92 @@ class UploaderTests(unittest.TestCase):
             self.api(**reservation(derivative, "Lake_day"))["state"], "duplicate"
         )
         self.assertEqual(self.storage.uploads.count("index.html"), 1)
+
+
+class KeepsakeTests(unittest.TestCase):
+    """Real intake handlers, isolated storage, no HTTP listeners or remote uploads."""
+
+    def setUp(self):
+        from types import SimpleNamespace
+
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.server = SimpleNamespace(db_path=Path(temp.name) / 'intake.sqlite3')
+
+    def call(self, path, body=None, *, origin=service.ORIGIN, length=None, head=False):
+        from email.message import Message
+
+        h = object.__new__(service.Handler)
+        h.server, h.path = self.server, path
+        h.command = 'HEAD' if head else 'POST' if body is not None else 'GET'
+        h.headers = Message()
+        h.headers['Origin'] = origin
+        h.headers['Content-Type'] = 'application/octet-stream'
+        h.headers['Content-Length'] = str(len(body or b'') if length is None else length)
+        h.rfile, h.wfile = BytesIO(body or b''), BytesIO()
+        meta = {}
+        h.send_response = lambda code: meta.update(status=code)
+        h.send_header = meta.__setitem__
+        h.end_headers = lambda: None
+        getattr(h, 'do_' + h.command)()
+        return meta, h.wfile.getvalue()
+
+    def upload(self, data, *, ident='1' * 32, filename='Family.zip', kind='file',
+               title='December', **kwargs):
+        meta = dict(id=ident, filename=filename, title=title, kind=kind)
+        return self.call('/add-photos/api', json.dumps(meta).encode() + b'\n' + data, **kwargs)
+
+    def test_any_file_roundtrip_retries_and_photo_isolation(self):
+        data = b'PK\0' + bytes(range(256)) * 1600
+        for _ in range(2):
+            response, body = self.upload(data, filename='Holidays ♥.zip')
+            self.assertEqual(response['status'], 200)
+            self.assertEqual(json.loads(body)['state'], 'saved')
+        self.assertEqual(self.upload(b'changed')[0]['status'], 400)
+        self.assertFalse(self.server.db_path.exists())
+        _, records = self.call('/keepsakes/items')
+        items = json.loads(records)['items']
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]['filename'], 'Holidays ♥.zip')
+        self.assertNotIn('data', items[0])
+        url = '/keepsakes/download/' + items[0]['id']
+        meta, body = self.call(url)
+        self.assertEqual(body, data)
+        self.assertEqual(meta['Content-Type'], 'application/octet-stream')
+        self.assertEqual(meta['Content-Disposition'], "attachment; filename*=UTF-8''Holidays%20%E2%99%A5.zip")
+        self.assertIn('no-store', meta['Cache-Control'])
+        self.assertEqual(self.call(url, head=True)[1], b'')
+        self.assertFalse(service.valid_album('keepsakes'))
+
+    def test_letters_and_files_have_separate_rendering(self):
+        message = 'Dear family,\n\n<3\nA letter!'.encode()
+        self.assertEqual(self.upload(message, kind='letter', filename='Note.txt')[0]['status'], 200)
+        headers, text = self.call('/keepsakes/read/' + '1' * 32)
+        self.assertEqual(text, message)
+        self.assertIn('text/plain', headers['Content-Type'])
+        self.assertEqual(self.call('/keepsakes/preview/' + '1' * 32)[0]['status'], 404)
+        photo = service.photo_icon(192)
+        self.upload(photo, filename='Lake.png', ident='2' * 32)
+        mime, raw = self.call('/keepsakes/preview/' + '2' * 32)
+        self.assertEqual((mime['Content-Type'], raw), ('image/png', photo))
+        self.assertEqual(self.call('/keepsakes/read/' + '2' * 32)[0]['status'], 404)
+        self.upload(b'<html>plain document</html>', filename='Document.html', ident='3' * 32)
+        self.assertEqual(self.call('/keepsakes/preview/' + '3' * 32)[0]['status'], 404)
+        self.assertIn('attachment', self.call('/keepsakes/download/' + '3' * 32)[0]['Content-Disposition'])
+
+    def test_no_partial_saves_for_invalid_submissions(self):
+        self.assertEqual(self.upload(b'X', origin='https://other.invalid')[0]['status'], 403)
+        for options in [dict(length=9999), dict(filename=''), dict(title='   '),
+                        dict(length=service.MAX_BYTES + 4097), dict(ident=''),
+                        dict(kind='letter', filename='Letter.txt')]:
+            self.assertEqual(self.upload(b' ', **options)[0]['status'], 400)
+        self.assertEqual(json.loads(self.call('/keepsakes/items')[1])['items'], [])
+
+    def test_app_shell_and_root_worker(self):
+        for path in ('/keepsakes/', '/keepsakes/keepsakes.js', '/keepsakes/keepsakes.css'):
+            meta, body = self.call(path)
+            self.assertEqual(meta['status'], 200)
+            self.assertIn('no-store', meta['Cache-Control'])
+            self.assertTrue(body)
+        self.assertEqual(self.call('/family-sw.js')[1], service.SHARE_WORKER)
+        self.assertEqual(self.call('/add-photos/sw.js')[1], service.SHARE_WORKER)

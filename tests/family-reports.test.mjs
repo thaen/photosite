@@ -107,7 +107,7 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   assert.ok((mount ? nav : body).children.includes(controls));
   assert.match(controls.innerHTML, /href="https:\/\/tabby\.troubles-roll-by\.net\/"/);
   assert.equal(controls.attributes.app, 'photos');
-  assert.equal('keep-page' in controls.attributes, path.startsWith('/add-photos/'));
+  assert.equal('keep-page' in controls.attributes, /^\/(add-photos|keepsakes)\//.test(path));
   assert.match(controls.innerHTML, /Report bug/);
   t.after(() => { if (dialog.open) dialog.close(); });
   return {
@@ -383,4 +383,17 @@ test('unexpected history responses stay out of the dialog and do not block filin
   await f.send();
   assert.ok(f.status.textContent.includes(reference));
   assert.match(f.status.textContent, /couldn’t save/);
+});
+
+test('Keepsakes reports omit letters, file names and previews', async t => {
+  const f = await fixture(t, {mount:true, path:'/keepsakes/', view:'#letter-form'});
+  f.text.push({data:'PRIVATE letter text'}, {data:'PRIVATE.doc'});
+  f.images.push(photo('/keepsakes/preview/PRIVATE'));
+  f.open();
+  f.note.value = 'Saving a letter stalled';
+  await f.send();
+  await tick();
+  assert.equal(f.calls[0].body.context.details.screen, 'keepsakes');
+  assert.equal(f.calls[0].body.context.details.composer, 'letter');
+  assert.doesNotMatch(f.calls[0].options.body, /PRIVATE|visiblePhotos/);
 });
