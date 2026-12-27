@@ -1,38 +1,59 @@
-# Troubles Roll By bug reports
+# Family Photos bug reports
 
-The bug button on gallery, swipe, individual-photo, homepage and music pages uses
-the same note / snapshot / independent fixing flow as Family Games. It captures the
-page and anchor, gallery, scroll position and visible image paths/loading/dimensions.
-No photo bytes, cookies or sign-in tokens are included. Report history is in the dialog.
+**Report bug** and **Family home** are available on the homepage, gallery,
+swipe, individual photo and music views. Family home links to
+<https://tabby.troubles-roll-by.net/>. The shared script uses the existing
+navigation slot on Add photos. Reporting works on the activated Photos site
+without a separate network connection to the home Mac.
 
-Filing/history requires Tailscale. The API is the existing Family Games loopback
-service, through HTTPS port 8444 at `/api/photosite/bug-reports`. CORS permits only
-`https://troubles-roll-by.net` and the service's own origin. This does not expose a
-new public endpoint. Photosite reports have a separate database and independent
-worker: `~/Library/Application Support/photosite-reports/reports.sqlite3` and
-`com.ethanjohn.photosite-reports`. Games' reports and database are separate.
+## What gets sent
 
-Install the worker from this checkout with `python3 install_report_worker.py`.
-Its queue and `jobs/<report-id>/<attempt>/` receipts/logs are private files, outside
-Git and the public site. The worker starts Codex in `~/brain` using existing login,
-configuration, guidelines and installed skills, with normal automatic approval
-review. It serializes attempts, preserves context across retries, and recovers an
-interrupted attempt as `needs_attention`. Report text cannot expand application scope.
+Opening the dialog takes a local snapshot before the dialog covers the page.
+Sending the report shares the note and snapshot with the automatic repair
+service. The snapshot includes the screen and gallery, scroll and viewport,
+browser information, up to 4,000 characters of visible text and up to 16
+visible images, largest visible area first. Image details include loading
+state, natural and displayed sizes, position, local paths and a matching
+swipe identifier when available.
 
-The frontend source is `content/static/family-reports/`; `templates/head.html`
-includes it for future builds. The 2026-11-08 release injected only asset references
-into 5,621 existing gallery HTML documents, verifying their original bytes against
-S3 ETags first. It did not regenerate photos, orderfiles, gallery metadata or content.
-Existing manually authored static archives and retired games were outside that release.
+The snapshot contains no screenshot or photo bytes. It skips hidden and
+editable fields, rejects sensitive paths and filters visible text for URLs
+and credential patterns. Links and image paths stay on the Photos origin
+and omit queries and fragments. Add photos omits page text and previews.
+The reporter never reads cookies. Keep secrets out of the note.
 
-For future changes follow the wiki's photosite guidance, use only the scoped
-`piathome` AWS profile, and upload an explicit no-delete list of changed output.
-Do not run the original unsafe photo tests against the real archive. The report API
-source is `~/family-games/photo_report_api.py`; changing Python there requires a
-Family Games SQLite backup and web-service restart, preserving its report worker.
+Closing the dialog keeps an unfinished draft in this page's memory. After an
+unconfirmed send, **Retry** repeats the same UUID, note and snapshot so a
+lost response cannot cause a second submission with a new ID. Reloading
+the page clears the draft.
 
-`family_reports.py`, `report_worker.py` and `install_report_worker.py` are identical
-vendored modules in the three apps; keep common fixes in sync. `report_config.py`
-binds each worker to its own source and queue. Website fixes require a valid Git
-commit receipt. ADHD Log and Family Video currently lack committed Git baselines;
-their verified completion receipts may have a null commit.
+## Delivery and repair history
+
+Both requests use same-origin JSON POST to `/games/api/bug-reports` with
+same-origin credentials, no referrer and redirects disabled.
+
+- Filing sends `{id, note, context}`. The ID is a private UUID from
+  `crypto.randomUUID()`. Context identifies `photos`, title `Photos`, the page
+  pathname and diagnostic details. Only HTTP 202 with a public ID of
+  `guest-` followed by 24 hexadecimal digits confirms receipt. The dialog
+  shows that reference.
+- Only confirmed UUIDs are saved in localStorage under
+  `photos.bugReportReceipts`, newest first, up to 20. Clearing site data
+  removes this browser's history. Blocked storage does not prevent filing.
+- Opening the dialog or sending successfully checks saved receipts
+  automatically with `{receipts: [...]}`. HTTP 200 returns `{reports: [...]}`
+  with public ID, status and ISO update time. The dialog shows the local time
+  and a readable label for queued, running, fixed, needs_attention or failed.
+  Pending repairs refresh every ten seconds while the dialog is open.
+  History failures leave the form usable.
+
+## Source and release
+
+Existing pages already include the module and stylesheet from
+`content/static/family-reports/`. Factory publishes the changed static
+assets and verifies their bytes in production. This change requires no
+template rebuild, photo regeneration or changes to uploads or ingestion.
+
+Run the focused synthetic checks with Node 22.15 or newer using
+`node --test tests/family-reports.test.mjs`. They use a simulated DOM,
+storage and intake responses, with no archive or external services.
