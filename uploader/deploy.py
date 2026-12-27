@@ -191,11 +191,19 @@ def links(previous, apply):
             stale.append((key, before, new))
         if apply:
             for key, before, new in stale:
+                # The gallery writer can LIST and PUT, but If-Match on this
+                # bucket needs GetObject, which the viewer policy denies.
+                # All publishers hold worker.lock. Recheck the exact key on
+                # both sides of the ordinary site PUT, like gallery_ingest.
+                if current(key) != before:
+                    raise ValueError("Page changed during publication")
                 response = client.put_object(
                     Bucket=gallery.LIVE,
                     Key=key,
                     Body=new,
-                    IfMatch=before,
+                    ContentMD5=base64.b64encode(
+                        hashlib.md5(new, usedforsecurity=False).digest()
+                    ).decode(),
                     ContentType="text/html; charset=utf-8",
                     CacheControl="private, no-store",
                 )
