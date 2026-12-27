@@ -36,3 +36,11 @@ Keep the state directory across releases. The old Pi's `site_build.sh` is supers
 
 Run the staging checks with `.venv/bin/python -m unittest scripts.test_gallery_ingest`.
 The staged recovery test uses real `doit` and ImageMagick with a disposable target.
+
+## Uploads from Photos
+
+The [private upload service](uploader/README.md) supplies new originals. Its
+Mac intake job triggers the same publisher as soon as photos are ready and
+shares the hourly job's lock and checkpoints. Install both jobs together
+when changing the worker or templates. Run upload regressions with
+`.venv/bin/python -m unittest scripts.test_photo_upload`.

@@ -1,0 +1,294 @@
+:root {
+  color-scheme: light;
+  --pine: #164c43;
+  --ink: #193e38;
+  --muted: #506b65;
+  --line: #d0ddd6;
+  --paper: #fcfbf6;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+body,
+h1,
+h2,
+p,
+ul {
+  margin: 0;
+}
+button,
+a,
+select,
+input {
+  font: inherit;
+  color: inherit;
+  touch-action: manipulation;
+}
+button,
+a {
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+}
+button,
+.back {
+  display: inline-flex;
+  gap: 9px;
+  justify-content: center;
+  align-items: center;
+  min-height: 46px;
+  border: none;
+  background: none;
+  padding: 0;
+}
+button:not(.subtle) {
+  border-radius: 12px;
+  background: var(--pine);
+  color: white;
+  padding: 0 22px;
+  box-shadow: 0 2px 3px #16392f1a;
+}
+button:not(.subtle):hover {
+  background: #24695d;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+a:hover,
+.subtle:hover {
+  text-decoration: underline;
+}
+.subtle {
+  font-size: 14px;
+  color: var(--pine);
+  white-space: nowrap;
+}
+:focus-visible {
+  outline: 3px solid #b65723;
+  outline-offset: 3px;
+}
+button svg,
+.back svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+header {
+  border-bottom: 1px solid var(--line);
+}
+nav,
+main {
+  width: min(850px, 90%);
+  margin: auto;
+}
+nav,
+.album-row,
+.queue-title,
+li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+nav {
+  min-height: 68px;
+  padding-right: 44px;
+}
+main {
+  padding: clamp(26px, 5.3vw, 56px) 0 88px;
+}
+h1,
+h2 {
+  font-family: Georgia, serif;
+  font-weight: normal;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+h1 {
+  font-size: clamp(38px, 6vw, 54px);
+  margin-bottom: 28px;
+}
+h2 {
+  font-size: 26px;
+}
+.album-row {
+  align-items: flex-end;
+  margin-bottom: 20px;
+  gap: 20px;
+}
+.field {
+  flex: 1;
+  min-width: 0;
+}
+label {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+select,
+input {
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  background: white;
+  border: 1px solid #a8bfb6;
+  border-radius: 10px;
+}
+#drop {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 8px;
+  padding: 45px 12px 130px;
+  background: #e7f2ee;
+  border: 1px solid #c1d9d1;
+  border-radius: 20px;
+  overflow: hidden;
+}
+#drop.over {
+  outline: 3px dashed var(--pine);
+  outline-offset: 4px;
+  background: #d8ede4;
+}
+.lake {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  width: 100%;
+  height: 170px;
+  pointer-events: none;
+}
+#choose {
+  min-height: 50px;
+}
+small,
+footer,
+#status {
+  color: var(--muted);
+  font-size: 14px;
+}
+#notice,
+.problem {
+  color: #964320;
+}
+#notice {
+  margin: 12px 0;
+}
+#status:not(:empty) {
+  margin: 16px 0;
+}
+section {
+  margin-top: 24px;
+}
+.queue-title {
+  margin-bottom: 6px;
+}
+ul {
+  list-style: none;
+  padding: 0;
+}
+li {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+  font-size: 15px;
+}
+li:last-child {
+  border-bottom: 1px solid var(--line);
+}
+li > a {
+  color: #146752;
+  text-decoration: underline;
+  font-size: 14px;
+}
+.preview {
+  width: 53px;
+  height: 53px;
+  border-radius: 8px;
+  background: #e1eee8;
+  object-fit: cover;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: bold;
+}
+.detail {
+  flex: 1;
+  min-width: 0;
+}
+.detail strong,
+.detail span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.detail span {
+  white-space: normal;
+  font-size: 14px;
+}
+progress {
+  display: block;
+  margin-top: 6px;
+  height: 6px;
+  width: 100%;
+  accent-color: var(--pine);
+}
+#bar {
+  position: sticky;
+  bottom: 0;
+  background: var(--paper);
+  padding: 14px 0 max(14px, env(safe-area-inset-bottom));
+  text-align: right;
+}
+footer {
+  margin-top: 22px;
+  max-width: 65ch;
+}
+@media (max-width: 600px) {
+  nav {
+    min-height: 56px;
+  }
+  h1 {
+    margin-bottom: 20px;
+  }
+  .album-row {
+    gap: 12px;
+  }
+  .desktop {
+    display: none;
+  }
+  #drop {
+    padding: 36px 6px 105px;
+  }
+  .lake {
+    width: 125%;
+    left: -12%;
+    height: 125px;
+  }
+  #send {
+    width: 100%;
+  }
+  .queue-title {
+    gap: 8px;
+  }
+  h2 {
+    font-size: 23px;
+  }
+}

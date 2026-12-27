@@ -212,7 +212,10 @@ def task_homepage():
     '''
     return {
         'task_dep': ['gallery_html', 'photostream_glom_orderfile'],
-        'file_dep': [ORDERFILE_LOCATION + '/photostream_glom_order.txt'] + glob('templates/*') + glob('content/galleries/*order.txt'),
+        # Older uploads can create an album without changing the most recent 100.
+        'file_dep': [ORDERFILE_LOCATION + '/photostream_glom_order.txt'] + glob('templates/*')
+                    + [os.path.join(ORDERFILE_LOCATION, os.path.basename(folder) + '_order.txt')
+                       for folder in sorted(dirsonly(glob('content/galleries/*')))],
         'targets': ['site/index.html'],
         'actions': [make_index_html]}
 

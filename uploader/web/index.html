@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <title>Add photos · Family Photos</title>
+    <link rel="stylesheet" href="/static/family-reports/bug-report.css" />
+    <link rel="stylesheet" href="upload.css" />
+    <script
+      type="module"
+      src="/static/family-reports/photosite-report.js"
+    ></script>
+    <script type="module" src="upload.js"></script>
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a href="/" class="back"
+          ><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M19 12H5m6-6-6 6 6 6" /></svg
+          >Photos</a
+        >
+        <span data-family-report-nav></span>
+      </nav>
+    </header>
+    <main>
+      <h1>Add photos</h1>
+      <div class="album-row">
+        <div class="field">
+          <label for="album">Album</label>
+          <select id="album">
+            <option value="photostream">Photostream</option>
+          </select>
+        </div>
+        <div id="create" class="field" hidden>
+          <label for="title">New album name</label>
+          <input
+            id="title"
+            maxlength="64"
+            placeholder="Summer at the lake"
+            autocomplete="off"
+          />
+        </div>
+        <button id="new" class="subtle" type="button">+ New album</button>
+      </div>
+      <p id="notice" role="status" hidden></p>
+      <div id="drop">
+        <svg
+          class="lake"
+          viewBox="0 0 840 200"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <g id="pine">
+              <path
+                d="M0 0l-6 15 3-1-7 13 5-2-9 16 8-3-11 17h15v9h4v-9h15L6 38l8 3-9-16 5 2-7-13 3 1z"
+              />
+            </g>
+            <g id="grove">
+              <use href="#pine" transform="translate(0 16) scale(.7)" />
+              <use href="#pine" x="12" />
+              <use href="#pine" transform="translate(24 25) scale(.55)" />
+              <use href="#pine" transform="translate(35 11) scale(.8)" />
+            </g>
+          </defs>
+          <path
+            fill="#c7dcd6"
+            d="M0 32Q36 30 117 87T243 119L337 103 429 132 508 123 607 89 685 110Q772 78 840 45V200H0Z"
+          />
+          <path
+            fill="#8db6b1"
+            d="m0 66 94 15 63 36 102-3 78 20 105 5 63-9 125-16 66-32 70 19 74-32v131H0Z"
+          />
+          <path fill="#b7d8d5" d="M0 138H840V200H0Z" />
+          <path
+            fill="#4f8985"
+            d="M0 72Q74 115 153 121L234 133 326 139H0ZM840 80 726 114 660 120 602 134 482 139H840Z"
+          />
+          <path
+            fill="#37726e"
+            d="M0 56 76 102 138 129 190 141 259 151 0 157ZM840 85 740 116 686 143 610 151 840 154Z"
+          />
+          <g fill="#37726e">
+            <use href="#grove" transform="translate(53 65) scale(.8)" />
+            <use href="#grove" transform="translate(92 91) scale(.55)" />
+            <use href="#grove" transform="translate(740 90) scale(.5)" />
+            <use href="#grove" transform="translate(700 108) scale(.5)" />
+          </g>
+          <path
+            fill="#1a514d"
+            d="M0 129 84 151 146 176 215 180 277 200H0ZM840 110 780 143 753 160 666 176 557 200H840Z"
+          />
+          <g fill="#1a514d">
+            <use href="#grove" transform="translate(0 22) scale(2.15)" />
+            <use href="#grove" transform="translate(68 111) scale(1)" />
+            <use href="#grove" transform="translate(789 18) scale(2.15)" />
+            <use href="#grove" transform="translate(745 86) scale(1.27)" />
+            <use href="#grove" transform="translate(705 126) scale(.75)" />
+          </g>
+          <path
+            d="M218 162h105m-48 13h65m34 12h86m75-28h104m-131 11h63m-162-19h38m-84 10h33"
+            stroke="#f8f5dc"
+            stroke-width="2"
+            opacity=".85"
+          />
+          <path fill="#ed8a55" d="M455 163h21l-4 4h-14z" />
+          <path fill="#fff9e2" d="M465 145v16h-11zm2 4 7 12h-7z" />
+        </svg>
+        <input
+          id="files"
+          type="file"
+          accept="image/jpeg,image/heic,image/heif,.jpg,.jpeg,.heic,.heif"
+          multiple
+          hidden
+        />
+        <button type="button" id="choose">
+          <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 16V3m-5 5 5-5 5 5M4 14v6h16v-6" /></svg
+          >Choose photos
+        </button>
+        <span class="desktop">or drag and drop them here</span>
+        <small>JPEG or HEIC · Up to 50 MB each</small>
+      </div>
+      <p id="status" role="status"></p>
+      <section id="queue" hidden>
+        <div class="queue-title">
+          <h2 id="count">Selected</h2>
+          <button class="subtle" id="clear">Clear selection</button>
+        </div>
+        <ul id="items"></ul>
+        <div id="bar"><button id="send" type="button">Upload</button></div>
+      </section>
+      <section id="recent" hidden>
+        <div class="queue-title">
+          <h2>Recent uploads</h2>
+          <button class="subtle" id="dismiss">Clear finished</button>
+        </div>
+        <ul id="history"></ul>
+      </section>
+      <footer>
+        Originals are saved privately. Photos appear in the family gallery after
+        processing, ordered by the date taken.
+      </footer>
+    </main>
+  </body>
+</html>

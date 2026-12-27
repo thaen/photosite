@@ -1,0 +1,36 @@
+        @photoPage {
+            method GET HEAD
+            path /add-photos/ /add-photos/upload.js /add-photos/upload.css
+        }
+        @photoRequest {
+            method POST
+            expression `{http.request.orig_uri} == "/add-photos/api"`
+            header Origin https://photos.troubles-roll-by.net
+        }
+        handle @photoPage {
+            reverse_proxy 127.0.0.1:8814 {
+                header_up Host photos.troubles-roll-by.net
+                header_up -Cookie
+                header_up -Authorization
+                header_up -Referer
+                header_up -X-Tabby-Person
+                header_up -X-Family-Gallery
+                header_down -Set-Cookie
+                header_down Cache-Control "private, no-store"
+            }
+        }
+        handle @photoRequest {
+            request_body {
+                max_size 32KB
+            }
+            reverse_proxy 127.0.0.1:8814 {
+                header_up Host photos.troubles-roll-by.net
+                header_up -Cookie
+                header_up -Authorization
+                header_up -Referer
+                header_up -X-Tabby-Person
+                header_up -X-Family-Gallery
+                header_down -Set-Cookie
+                header_down Cache-Control "private, no-store"
+            }
+        }

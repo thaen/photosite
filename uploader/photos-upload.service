@@ -1,0 +1,22 @@
+[Unit]
+Description=Family photo intake and upload receipts
+After=network.target
+[Service]
+Type=simple
+User=photos-upload
+Group=photos-upload
+ExecStart=/usr/bin/python3 -IB /opt/photos-upload/current/service.py serve
+Restart=on-failure
+StateDirectory=photos-upload
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+MemoryMax=160M
+TasksMax=50
+[Install]
+WantedBy=multi-user.target
