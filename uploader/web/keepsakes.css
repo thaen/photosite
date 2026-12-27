@@ -1,0 +1,70 @@
+:root {
+  color-scheme: light;
+  --ink: #073e50;
+  --dim: #49646d;
+  --line: #c3d6d6;
+  --gold: #f4c360;
+  --paper: #fffdf6;
+  font: 16px/1.45 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body, h1, h2, h3, p, ul { margin: 0 }
+header { background: var(--ink); color: var(--paper); border-bottom: 3px solid var(--gold); padding-top: env(safe-area-inset-top) }
+nav, main { width: min(740px, 91%); margin: auto }
+nav, .heading, .section-title, .choices, .file-row { display: flex; align-items: center; gap: 12px }
+nav { min-height: 68px; padding-right: 50px; justify-content: space-between }
+button, input, textarea { font: inherit; color: inherit }
+button, a, .drop { cursor: pointer; touch-action: manipulation }
+button, a {
+  display: inline-flex; justify-content: center; align-items: center; gap: 8px;
+  color: inherit; font-weight: 650; text-decoration: none; min-height: 44px;
+}
+button { background: none; border: 0; padding: 0 8px }
+a:hover, button:hover { text-decoration: underline; text-underline-offset: 3px }
+svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; flex: none }
+main { padding: clamp(24px, 5vw, 50px) 0 80px }
+.heading { margin-bottom: 24px; gap: clamp(12px, 3vw, 20px) }
+.stamp { width: clamp(46px, 11vw, 64px); height: auto; stroke-width: 2.4 }
+h1, h2, h3 { font: normal clamp(36px, 6vw, 52px)/1.1 Georgia, serif; letter-spacing: -.035em }
+h2 { font-size: clamp(24px, 5vw, 32px) }
+h3 { font-size: 22px; margin-bottom: 12px }
+p, .drop span, small { color: var(--dim); font-size: 14px }
+.heading p { margin-top: 4px }
+#add { border: 1px solid var(--line); background: white; border-radius: 18px; padding: clamp(12px, 3vw, 24px); scroll-margin-top: 20px }
+.choices { border-radius: 12px; padding: 4px; background: #edf3ef; gap: 2px }
+.choices button { flex: 1; padding: 6px 2px; border-radius: 9px; font-size: clamp(14px, 3.6vw, 16px) }
+.choices button[aria-pressed=true], .save { background: var(--ink); color: white }
+.drop { display: grid; justify-items: center; position: relative; margin-top: 16px; border: 2px dashed #98b7b8; border-radius: 12px; padding: 26px 5px; gap: 10px }
+.drop strong { background: var(--gold); padding: 11px 18px; border-radius: 11px; box-shadow: 0 2px 0 #bd8e36 }
+.drop:hover, .drop.over { background: #fff9e6; border-color: #ae762b }
+.drop input { position: absolute; width: 100%; height: 100%; opacity: 0; cursor: pointer }
+:focus-visible, .drop:focus-within { outline: 3px solid #b05015; outline-offset: 3px }
+ul { list-style: none; padding: 0 }
+#pending li { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px }
+.file-row { justify-content: space-between }
+.file-row span, summary, .detail { overflow-wrap: anywhere }
+.file-row button { color: #9b381f; font-size: 14px }
+#letter-form label, #pending label { display: block; font-weight: 650; font-size: 14px; margin: 16px 0 6px }
+#pending label { margin-top: 2px }
+input:not([type=file]), textarea { width: 100%; padding: 10px 12px; border: 1px solid #6d9097; border-radius: 9px; background: white }
+textarea { resize: vertical; font: 18px/1.6 Georgia, serif }
+.save { padding: 11px 20px; border-radius: 11px; margin-top: 18px }
+:disabled { opacity: .6; cursor: wait }
+#status:not(:empty) { margin-top: 14px; color: #116250; font-weight: 600 }
+#status.error, .error { color: #9b381f }
+.section-title { margin: 30px 0 12px; justify-content: space-between }
+#refresh { font-size: 14px; color: #10617a }
+details { border-top: 1px solid var(--line) }
+summary { cursor: pointer; padding: 16px 2px; font-weight: 650 }
+summary small { display: block; font-weight: normal; margin: 3px 0 0 20px }
+details[open] summary { color: #116250 }
+.detail { padding: 0 4px 16px 20px }
+.detail img { display: block; max-width: 100%; max-height: 65vh; border-radius: 8px; margin-bottom: 12px }
+.detail a { font-size: 15px; color: #075569; text-decoration: underline; text-underline-offset: 3px }
+.letter { white-space: pre-wrap; font: 18px/1.65 Georgia, serif; color: #183c43; margin-bottom: 8px }
+.originals { border-top: 3px solid var(--gold); margin-top: 26px; padding: 24px 0 }
+.originals a { text-decoration: underline; text-underline-offset: 4px; font-weight: 500 }
+@media(max-width: 359px) { .choices svg { display: none } .drop span { font-size: 13px } }

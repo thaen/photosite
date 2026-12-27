@@ -102,7 +102,9 @@ function historyFor(dialog) {
 
 function createDialog(snapshot) {
   const uploading = location.pathname.startsWith('/add-photos/');
-  const included = uploading
+  const included = location.pathname.startsWith('/keepsakes/')
+    ? 'the open form, number of pending files, status message, layout and browser details'
+    : uploading
     ? 'visible album or draft title, filenames, controls, progress, errors, recent uploads, layout and browser details'
     : 'visible text, photo paths, layout and browser details';
   const dialog = document.createElement('dialog');
@@ -201,7 +203,7 @@ function createDialog(snapshot) {
 export function registerBugReporter(snapshot) {
   const controls = document.createElement('family-menu');
   controls.setAttribute('app', 'photos');
-  if (location.pathname.startsWith('/add-photos/')) controls.setAttribute('keep-page', '');
+  if (location.pathname.startsWith('/add-photos/') || location.pathname.startsWith('/keepsakes/')) controls.setAttribute('keep-page', '');
   controls.className = 'family-report-controls';
   controls.innerHTML = `
     <a href="https://tabby.troubles-roll-by.net/" referrerpolicy="no-referrer" aria-label="Family home" title="Family home">

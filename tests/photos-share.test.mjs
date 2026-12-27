@@ -33,7 +33,7 @@ const target = manifest.share_target;
 const jpeg = Uint8Array.of(255, 216, 255, 217);
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
-test('private scoped install assets, platform help and CSP', () => {
+test('private site-wide install assets, platform help and CSP', () => {
   for (const asset of Object.values(assets)) {
     assert.equal(asset.status, 200);
     assert.equal(asset['Cache-Control'], 'private, no-store');
@@ -46,15 +46,18 @@ test('private scoped install assets, platform help and CSP', () => {
   assert.match(assets['']['Content-Security-Policy'], /connect-src [^;]*https:\/\/troubles-roll-by\.net /);
   assert.equal(assets['manifest.webmanifest']['Content-Type'], 'application/manifest+json');
   assert.equal(assets['sw.js']['Content-Type'], 'text/javascript');
-  assert.equal(manifest.scope, root);
-  assert.equal(manifest.start_url, root);
+  assert.equal(manifest.id, root);
+  assert.equal(manifest.scope, '/');
+  assert.deepEqual(manifest.shortcuts.map(s => s.url), [root, '/keepsakes/#add']);
+  assert.equal(manifest.start_url, '/');
   assert.equal(manifest.display, 'standalone');
   assert.equal(target.method, 'POST');
   assert.equal(target.enctype, 'multipart/form-data');
   for (const mime of ['image/heic', 'image/jpeg']) assert.ok(target.params.files[0].accept.includes(mime));
   for (const size of [192, 512]) {
     const path = 'icon-' + size + '.png';
-    assert.ok(manifest.icons.some(icon => icon.src === root + path && icon.sizes === size + 'x' + size));
+    const icon = manifest.icons.find(icon => icon.sizes === size + 'x' + size);
+    assert.equal(icon.src, 'data:image/png;base64,' + bytes(path).toString('base64'));
     assert.equal(assets[path]['Content-Type'], 'image/png');
     assert.equal(bytes(path).subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
     for (const offset of [16, 20]) assert.equal(bytes(path).readUInt32BE(offset), size);
@@ -191,7 +194,7 @@ test('cold start waits for activation and reviews both files before explicit upl
   const {get, calls, registrations} = await page(fragment, worker);
   assert.equal(done, true, get('sharing').textContent + ' ' + get('status').textContent);
   await lifetime;
-  assert.deepEqual(registrations, [[root + 'sw.js', root]]);
+  assert.deepEqual(registrations, [['/family-sw.js', '/']]);
   assert.equal(calls.length, 1);
   assert.equal(get('send').textContent, 'Upload 2 photos');
   const rows = get('items').children;

@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#073e50">
+  <link rel="manifest" href="/add-photos/manifest.webmanifest" crossorigin="use-credentials">
+  <title>Keepsakes · Family Photos</title>
+  <link rel="stylesheet" href="/static/family-reports/bug-report.css">
+  <link rel="stylesheet" href="keepsakes.css">
+  <script type="module" src="/static/family-reports/photosite-report.js"></script>
+  <script type="module" src="keepsakes.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Photos">
+      <a href="/"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Photos</a>
+      <span data-family-report-nav></span>
+    </nav>
+  </header>
+  <main>
+    <div class="heading">
+      <svg class="stamp" aria-hidden="true" viewBox="0 0 64 64">
+        <rect x="10" y="6" width="41" height="49" rx="4" fill="#f5c65d" transform="rotate(-12 30 30)"/>
+        <g transform="rotate(6 35 34)">
+          <rect x="13" y="10" width="43" height="48" rx="3" fill="#fffdf6"/>
+          <path fill="#cbddd7" stroke="none" d="M18 15h33v27H18z"/>
+          <circle cx="42" cy="23" r="5" fill="#d66b35" stroke="none"/>
+          <path d="M18 39l12-13 7 8 4-4 10 9v3H18z" fill="#073e50"/>
+          <path d="M21 50h16"/>
+        </g>
+      </svg>
+      <div><h1>Keepsakes</h1><p>Files and letters for the family</p></div>
+    </div>
+    <section id="add" aria-label="Add a keepsake">
+      <div class="choices" role="group" aria-label="Choose a keepsake type">
+        <button type="button" id="files" aria-controls="file-form" aria-pressed="true">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 16V3M7 8l5-5 5 5M4 14v6h16v-6"/></svg>Upload files
+        </button>
+        <button type="button" id="letters" aria-controls="letter-form" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></svg>Write a letter
+        </button>
+      </div>
+      <form id="file-form">
+        <label class="drop" id="drop">
+          <input id="pick" type="file" multiple>
+          <strong>Choose files</strong>
+          <span>Any file type · Up to 50 MB each</span>
+        </label>
+        <ul id="pending" aria-label="Selected files"></ul>
+        <button hidden class="save" id="upload">Upload files</button>
+      </form>
+      <form id="letter-form" hidden>
+        <label for="title">Title</label>
+        <input id="title" required maxlength="160" placeholder="A letter to…">
+        <label for="letter">Letter</label>
+        <textarea id="letter" rows="9" required maxlength="200000" placeholder="Dear…"></textarea>
+        <button class="save">Save letter</button>
+      </form>
+      <p id="status" role="status" aria-live="polite"></p>
+    </section>
+    <section aria-labelledby="library-heading">
+      <div class="section-title"><h2 id="library-heading">Family collection</h2><button id="refresh">Refresh</button></div>
+      <p id="loading" role="status">Loading keepsakes…</p>
+      <div id="library" data-private></div>
+      <div class="originals">
+        <h3>From the original collection</h3>
+        <ul>
+          <li><a href="/static/ethan_santa_letter.html">Ethan’s Santa letter</a></li>
+          <li><a href="/static/emma_santa_letter.html">Emma’s Santa letter</a></li>
+          <li><a href="/static/to_my_unborn_child.html">To my unborn child</a></li>
+          <li><a href="/static/tetris01.pdf">Tetris strategy guide</a></li>
+          <li><a href="/static/grandan_tapes/index.html">The Grandan Tapes</a></li>
+          <li><a href="/static/geekbeer/index.html">Geekbeer</a></li>
+          <li><a href="https://www.youtube.com/watch?v=9QUpN5Oy94I" rel="noreferrer">Mr. Mead</a></li>
+          <li><a href="/static/beerflavors/index.html">Beer flavors</a></li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

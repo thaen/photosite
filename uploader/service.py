@@ -1,17 +1,21 @@
 """Private upload reservations. Only the local SSH-side exchange handles publisher operations."""
 
+import base64
+import hashlib
 import json
 import os
 import re
 import sqlite3
 import struct
 import sys
+import tempfile
 import time
 import zlib
 from contextlib import closing
 from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 ORIGIN = "https://photos.troubles-roll-by.net"
 WEB = Path(__file__).with_name("web")
@@ -22,15 +26,16 @@ MANIFEST = {
     "name": "Family Photos",
     "short_name": "Photos",
     "id": ROOT,
-    "start_url": ROOT,
-    "scope": ROOT,
+    # Preserve the original installation ID on devices with the uploader.
+    "start_url": "/",
+    "scope": "/",
+    "shortcuts": [
+        {"name": "Add photos", "url": ROOT},
+        {"name": "Add a keepsake", "url": "/keepsakes/#add"},
+    ],
     "display": "standalone",
     "theme_color": "#073e50",
     "background_color": "#fffdf6",
-    "icons": [
-        {"src": f"{ROOT}icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png"}
-        for size in (192, 512)
-    ],
     "share_target": {
         "action": ROOT + "share",
         "method": "POST",
@@ -114,12 +119,22 @@ def photo_icon(size):
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
+# Android's WebAPK icon fetch can omit cookies. Keep launcher artwork
+# inside the authenticated manifest instead of opening any gallery routes.
+MANIFEST["icons"] = [
+    {"src": "data:image/png;base64," + base64.b64encode(photo_icon(size)).decode(),
+     "sizes": f"{size}x{size}", "type": "image/png"}
+    for size in (192, 512)
+]
+
+
 CAPACITY = {"normal": 128, "reserve": 512}
 RESERVED = {
     "family-app",
     "static",
     "photostream_glom",
     "add-photos",
+    "keepsakes",
     "games",
     "api",
     "_family",
@@ -335,6 +350,88 @@ def exchange(db, data):
     }
 
 
+def keepsake_db(intake):
+    """Permanent library, independent of photo jobs and cleanup of transfer slots."""
+    db = sqlite3.connect(Path(intake).with_name("keepsakes.sqlite3"), timeout=20)
+    db.row_factory = sqlite3.Row
+    db.execute("""CREATE TABLE IF NOT EXISTS items(
+        id TEXT UNIQUE NOT NULL, title TEXT, filename TEXT, kind TEXT, size INTEGER,
+        created INTEGER, preview TEXT, digest TEXT, data BLOB NOT NULL)""")
+    return db
+
+
+def preview_type(header):
+    # Only raster images can be embedded. Never trust a filename or browser MIME type.
+    for signature, mime in [(b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"),
+                            (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif")]:
+        if header.startswith(signature):
+            return mime
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return "image/webp"
+    return ""
+
+
+def save_keepsake(intake, source, length):
+    # One short UTF-8 JSON line followed by the unmodified file or letter.
+    # Spool before acquiring the SQLite lock so a slow phone cannot block other saves.
+    if not 0 < length <= MAX_BYTES + 4096:
+        raise ValueError()
+    line = source.readline(min(length, 4096))
+    if not line.endswith(b"\n"):
+        raise ValueError()
+    meta = json.loads(line.decode("utf-8"))
+    if not isinstance(meta, dict):
+        raise ValueError()
+    ident, title, filename, kind = (meta.get(k) for k in ("id", "title", "filename", "kind"))
+    if not valid_id(ident) or kind not in ("file", "letter"):
+        raise ValueError()
+    for value, limit in [(title, 160), (filename, 255)]:
+        if (not isinstance(value, str) or not value.strip() or len(value) > limit
+                or re.search(r"[\x00-\x1f\x7f]", value)):
+            raise ValueError()
+        value.encode("utf-8")
+    if "/" in filename or "\\" in filename or filename in (".", ".."):
+        raise ValueError()
+    size = length - len(line)
+    if not 0 <= size <= MAX_BYTES or kind == "letter" and not 0 < size <= 1024 * 1024:
+        raise ValueError()
+    with tempfile.TemporaryFile() as temp:
+        remaining = size
+        digest = hashlib.sha256()
+        while remaining:
+            chunk = source.read(min(remaining, 256 * 1024))
+            if not chunk:
+                raise ValueError()
+            temp.write(chunk)
+            digest.update(chunk)
+            remaining -= len(chunk)
+        temp.seek(0)
+        if kind == "letter":
+            if not temp.read().decode("utf-8").strip() or not filename.endswith(".txt"):
+                raise ValueError()
+            preview = ""
+        else:
+            preview = preview_type(temp.read(16))
+        key = (title.strip(), filename, kind, size, digest.hexdigest())
+        with closing(keepsake_db(intake)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            old = db.execute("SELECT title,filename,kind,size,digest FROM items WHERE id=?", (ident,)).fetchone()
+            if old:
+                if tuple(old) != key:
+                    raise ValueError()
+            else:
+                row = db.execute("""INSERT INTO items
+                    (id,title,filename,kind,size,digest,created,preview,data)
+                    VALUES (?,?,?,?,?,?,?,?,zeroblob(?))""",
+                    (ident, *key, int(time.time()), preview, size))
+                temp.seek(0)
+                if size:
+                    with db.blobopen("items", "data", row.lastrowid) as blob:
+                        while chunk := temp.read(256 * 1024):
+                            blob.write(chunk)
+    return {"id": ident, "state": "saved"}
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -361,12 +458,22 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == ROOT + "manifest.webmanifest":
             return self.reply(200, MANIFEST, "application/manifest+json")
-        if self.path == ROOT + "sw.js":
+        if self.path in ("/family-sw.js", ROOT + "sw.js"):
             return self.reply(200, SHARE_WORKER, "text/javascript")
         for size in (192, 512):
             if self.path == ROOT + f"icon-{size}.png":
                 return self.reply(200, photo_icon(size), "image/png")
+        if self.path == "/keepsakes/items":
+            with closing(keepsake_db(self.server.db_path)) as db:
+                rows = db.execute("SELECT id, title, filename, kind, size, created, preview FROM items ORDER BY created DESC, rowid DESC")
+                return self.reply(200, {"items": [dict(row) for row in rows]})
+        resource = re.fullmatch(r"/keepsakes/(download|read|preview)/([a-f0-9]{32})", self.path)
+        if resource:
+            return self.serve_keepsake(*resource.groups())
         assets = {
+            "/keepsakes/": ("keepsakes.html", "text/html; charset=utf-8"),
+            "/keepsakes/keepsakes.js": ("keepsakes.js", "text/javascript"),
+            "/keepsakes/keepsakes.css": ("keepsakes.css", "text/css"),
             ROOT: ("index.html", "text/html; charset=utf-8"),
             ROOT + "upload.css": ("upload.css", "text/css"),
             ROOT + "upload.js": ("upload.js", "text/javascript"),
@@ -378,7 +485,43 @@ class Handler(BaseHTTPRequestHandler):
 
     do_HEAD = do_GET
 
+    def serve_keepsake(self, action, ident):
+        with closing(keepsake_db(self.server.db_path)) as db:
+            item = db.execute(
+                "SELECT rowid,kind,filename,size,preview FROM items WHERE id=?", (ident,)
+            ).fetchone()
+            if (not item or (action == "read" and item["kind"] != "letter")
+                    or (action == "preview" and not item["preview"])):
+                return self.reply(404, {})
+            mime = {"read": "text/plain; charset=utf-8", "preview": item["preview"],
+                    "download": "application/octet-stream"}[action]
+            self.send_response(200)
+            self.send_header("Cache-Control", "private, no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Content-Security-Policy", "default-src 'none'; sandbox")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(item["size"]))
+            if action == "download":
+                name = quote(item["filename"], safe="")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + name)
+            self.end_headers()
+            if self.command != "HEAD":
+                with db.blobopen("items", "data", item["rowid"], readonly=True) as body:
+                    while chunk := body.read(256 * 1024):
+                        self.wfile.write(chunk)
+
     def do_POST(self):
+        if (self.path == ROOT + "api" and self.headers.get("Origin") == ORIGIN
+                and self.headers.get_content_type() == "application/octet-stream"):
+            try:
+                item = save_keepsake(self.server.db_path, self.rfile,
+                                     int(self.headers.get("Content-Length", "0")))
+            except (ValueError, RecursionError, OverflowError):
+                return self.reply(400, {"error": "Check the title and file size, then try again."})
+            except (sqlite3.Error, OSError):
+                return self.reply(503, {"error": "Could not save this keepsake. Please retry."})
+            return self.reply(200, item)
         if (
             self.path != ROOT + "api"
             or self.headers.get("Origin") != ORIGIN

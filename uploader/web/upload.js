@@ -492,7 +492,7 @@ function initUploader(incoming) {
     }
   });
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/add-photos/sw.js", { scope: "/add-photos/" })
+    navigator.serviceWorker.register("/family-sw.js", { scope: "/" })
       .catch(() => {
         $("install-status").textContent =
           "Installation is unavailable right now. You can still choose photos here.";

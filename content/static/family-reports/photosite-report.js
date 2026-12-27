@@ -26,7 +26,7 @@ function inView(rect) {
   return rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight;
 }
 
-const excluded = 'script, style, noscript, template, dialog, form, [contenteditable], [hidden], [aria-hidden="true"], .family-report-controls';
+const excluded = '[data-private], script, style, noscript, template, dialog, form, [contenteditable], [hidden], [aria-hidden="true"], .family-report-controls';
 
 function visible(element, exclusions = excluded + ', input, textarea, select') {
   if (element.closest(exclusions)) return false;
@@ -103,6 +103,7 @@ function screenText() {
 }
 
 function currentScreen() {
+  if (location.pathname.startsWith('/keepsakes/')) return 'keepsakes';
   if (location.pathname.startsWith('/add-photos/')) return 'add photos';
   if (document.querySelector('.slides')) return 'swipe';
   if (document.querySelector('.gal-imgbox')) return 'photo';
@@ -141,6 +142,13 @@ function snapshot() {
     details:{screen, scroll:{x:scrollX, y:scrollY}}
   };
   if (!path) return context;
+  if (screen === 'keepsakes') {
+    // Include operational state, never letter text, file names or file contents.
+    context.details.composer = document.querySelector('#letter-form')?.hidden ? 'files' : 'letter';
+    context.details.pending = document.querySelectorAll('#pending li').length;
+    context.screenText = document.querySelector('#status')?.textContent || 'Keepsakes';
+    return context;
+  }
   if (screen === 'add photos') {
     context.screenText = uploadText();
     return context;
@@ -173,3 +181,31 @@ document.querySelector('.gal-prev a')?.setAttribute('aria-label', 'Previous phot
 document.querySelector('.gal-next a')?.setAttribute('aria-label', 'Next photo');
 document.querySelector('.gal-home a')?.setAttribute('aria-label', 'Back to gallery');
 registerBugReporter(snapshot);
+
+// Older generated pages already load this module. Give each one the same
+// app identity without regenerating the family's individual photo pages.
+if (document.head) {
+  if (!document.querySelector('link[rel=manifest]')) {
+    const link = document.createElement('link');
+    link.rel = 'manifest';
+    link.crossOrigin = 'use-credentials';
+    link.href = '/add-photos/manifest.webmanifest';
+    document.head.append(link);
+  }
+  if ('serviceWorker' in navigator && !location.pathname.startsWith('/add-photos/')) {
+    navigator.serviceWorker.register('/family-sw.js', {scope:'/'}).catch(() => {});
+  }
+  const recent = document.querySelector('#recent-keepsakes');
+  if (recent) {
+    fetch('/keepsakes/items', {mode:'same-origin', cache:'no-store', redirect:'error'})
+      .then(response => response.ok ? response.json() : {items:[]})
+      .then(({items}) => {
+        for (const item of items.slice(0, 4)) {
+          const link = document.createElement('a');
+          link.href = '/keepsakes/#item-' + item.id;
+          link.textContent = item.title;
+          recent.append(link);
+        }
+      }).catch(() => {}); // The static link to the full library remains available.
+  }
+}

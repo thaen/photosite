@@ -1,0 +1,197 @@
+const $ = id => document.getElementById(id);
+const id = () => crypto.randomUUID().replaceAll('-', '');
+const node = (tag, text, className) => {
+  const el = document.createElement(tag);
+  if (text) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+};
+const sizeText = bytes => bytes < 1024 ? bytes + ' B' :
+  bytes < 1024 ** 2 ? Math.ceil(bytes / 1024) + ' KB' : (bytes / 1024 ** 2).toFixed(1) + ' MB';
+let busy = false, letterId = id(), refreshNumber = 0;
+const pending = [];
+
+function notice(message, error = false) {
+  $('status').classList.toggle('error', error);
+  $('status').textContent = message;
+}
+function saving(value) {
+  busy = value;
+  for (const control of $('add').querySelectorAll('input, textarea, button')) control.disabled = value;
+}
+for (const choice of ['files', 'letters']) {
+  $(choice).onclick = () => {
+    const writing = choice === 'letters';
+    $('files').setAttribute('aria-pressed', String(!writing));
+    $('letters').setAttribute('aria-pressed', String(writing));
+    $('file-form').hidden = writing;
+    $('letter-form').hidden = !writing;
+    if (writing) $('title').focus();
+    notice('');
+  };
+}
+
+async function request(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin', mode: 'same-origin', cache: 'no-store',
+    redirect: 'error', referrerPolicy: 'no-referrer', ...options,
+    signal: AbortSignal.timeout(options.body ? 300000 : 30000),
+  });
+  if (res.status === 401) throw Error('Reopen Photos in another tab to confirm your sign-in, then retry.');
+  if (!res.ok) throw Error('Please try again.');
+  return res;
+}
+async function save(meta, body) {
+  const data = new Blob([JSON.stringify(meta) + '\n', body], {type:'application/octet-stream'});
+  const response = await request('/add-photos/api', { method: 'POST', body: data });
+  const receipt = await response.json();
+  if (receipt.id !== meta.id || receipt.state !== 'saved') throw Error('Please retry.');
+}
+
+function updateCount() {
+  $('upload').hidden = !pending.length;
+  $('upload').textContent = pending.length === 1 ? 'Upload file' : 'Upload ' + pending.length + ' files';
+}
+function remove(item) {
+  item.li.remove();
+  pending.splice(pending.indexOf(item), 1);
+  updateCount();
+}
+function choose(files) {
+  if (busy) return;
+  let oversized = 0;
+  for (const file of files) {
+    if (file.size > 50 * 1024 * 1024) { oversized++; continue; }
+    const item = {file, li:node('li'), id:id(), input:node('input')};
+    const row = node('div', '', 'file-row');
+    const cancel = node('button', 'Remove');
+    cancel.type = 'button';
+    cancel.onclick = () => remove(item);
+    row.append(node('span', file.name + ' · ' + sizeText(file.size)), cancel);
+    const label = node('label', 'Title');
+    label.htmlFor = item.input.id = 'title-' + item.id;
+    item.input.maxLength = 160;
+    item.input.required = true;
+    item.input.value = [...file.name].slice(0, 160).join('');
+    item.input.oninput = () => { item.id = id(); };
+    item.li.append(row, label, item.input);
+    $('pending').append(item.li);
+    pending.push(item);
+  }
+  updateCount();
+  notice(oversized ? 'Files over 50 MB were left out. Choose smaller files.' : '', !!oversized);
+}
+$('pick').onchange = () => { choose($('pick').files); $('pick').value = ''; };
+$('drop').ondragover = event => { event.preventDefault(); $('drop').classList.add('over'); };
+$('drop').ondragleave = () => $('drop').classList.remove('over');
+$('drop').ondrop = event => {
+  event.preventDefault();
+  $('drop').classList.remove('over');
+  choose(event.dataTransfer.files);
+};
+$('file-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !pending.length) return;
+  const blank = pending.find(item => !item.input.value.trim());
+  if (blank) { blank.input.focus(); notice('Give each keepsake a title.', true); return; }
+  saving(true);
+  const count = pending.length;
+  let saved;
+  try {
+    while (pending.length) {
+      const item = pending[0];
+      notice('Uploading ' + (count - pending.length + 1) + ' of ' + count + '…');
+      await save({id:item.id, title:item.input.value.trim(), filename:item.file.name, kind:'file'}, item.file);
+      saved = item.id;
+      remove(item);
+    }
+    notice(count === 1 ? 'Saved to Keepsakes.' : count + ' files saved to Keepsakes.');
+  } catch (err) {
+    notice('Upload stopped. Unsaved files are still selected. ' + err.message, true);
+  } finally {
+    saving(false);
+    if (saved) refresh(saved);
+  }
+};
+$('letter-form').oninput = () => { letterId = id(); };
+$('letter-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy) return;
+  const title = $('title').value.trim(), text = $('letter').value;
+  if (!title || !text.trim()) { notice('Give the letter a title and a message.', true); return; }
+  saving(true);
+  notice('Saving letter…');
+  try {
+    const filename = title.replace(/[\\/]/g, '-') + '.txt';
+    await save({id:letterId, kind:'letter', title, filename}, text);
+    $('letter-form').reset();
+    notice('Letter saved to Keepsakes.');
+    refresh(letterId);
+    letterId = id();
+  } catch (err) {
+    notice('Your letter is still here. ' + err.message, true);
+  } finally { saving(false); }
+};
+window.addEventListener('beforeunload', event => {
+  if (pending.length || $('title').value || $('letter').value) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+
+function entry(item) {
+  const details = node('details');
+  details.id = 'item-' + item.id;
+  const summary = node('summary', item.title);
+  const date = new Date(item.created * 1000).toLocaleDateString(undefined, {dateStyle:'medium'});
+  const type = item.kind === 'letter' ? 'Letter' : item.preview ? 'Image' : 'File';
+  summary.append(node('small', type + ' · ' + date + ' · ' + sizeText(item.size)));
+  details.append(summary);
+  details.ontoggle = async () => {
+    if (!details.open || details.querySelector('.detail')) return;
+    const content = node('div', '', 'detail');
+    const link = node('a', 'Download ' + item.filename);
+    link.href = '/keepsakes/download/' + item.id;
+    link.download = item.filename;
+    content.append(link);
+    details.append(content);
+    if (item.kind === 'letter') {
+      const text = node('p', 'Opening letter…', 'letter');
+      content.prepend(text);
+      try {
+        const res = await request('/keepsakes/read/' + item.id);
+        text.textContent = await res.text();
+      } catch {
+        text.textContent = 'Couldn’t open the letter. Close it and try again.';
+        details.addEventListener('toggle', () => content.remove(), {once:true});
+      }
+    } else if (item.preview) {
+      const img = node('img');
+      img.alt = item.title;
+      img.src = '/keepsakes/preview/' + item.id;
+      img.onerror = () => img.remove();
+      content.prepend(img);
+    }
+  };
+  return details;
+}
+async function refresh(selected) {
+  const generation = ++refreshNumber;
+  const message = $('loading');
+  message.textContent = 'Loading keepsakes…';
+  try {
+    const response = await request('/keepsakes/items');
+    const {items} = await response.json();
+    if (generation !== refreshNumber) return;
+    const open = new Set([...$('library').querySelectorAll('details[open]')].map(d => d.id));
+    const entries = items.map(entry);
+    $('library').replaceChildren(...entries);
+    for (const el of entries) el.open = open.has(el.id) || el.id === 'item-' + selected;
+    message.textContent = items.length ? '' : 'Files and letters you save will appear here.';
+    if (selected && location.hash === '#item-' + selected) $('item-' + selected)?.scrollIntoView();
+  } catch {
+    if (generation === refreshNumber) message.textContent = 'Unable to load keepsakes. Try Refresh.';
+  }
+}
+$('refresh').onclick = () => refresh();
+refresh(/^#item-[0-9a-f]{32}$/.test(location.hash) ? location.hash.slice(6) : null);
