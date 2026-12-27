@@ -336,3 +336,122 @@ class KeepsakeTests(unittest.TestCase):
             self.assertTrue(body)
         self.assertEqual(self.call('/family-sw.js')[1], service.SHARE_WORKER)
         self.assertEqual(self.call('/add-photos/sw.js')[1], service.SHARE_WORKER)
+
+
+class StaticBuckets:
+    """S3 fixture with create-only PUT and list-only access to site objects."""
+    def __init__(self):
+        self.objects = {}
+        self.fail_site = False
+        self.reads = []
+
+    def put_object(self, *, Bucket, Key, Body, IfNoneMatch, ContentMD5, **headers):
+        assert IfNoneMatch == '*'
+        assert ContentMD5 == base64.b64encode(hashlib.md5(Body).digest()).decode()
+        if Bucket == gallery.LIVE and self.fail_site:
+            raise OSError('paused')
+        if (Bucket, Key) in self.objects:
+            raise ClientError({'Error': {'Code': 'PreconditionFailed'}}, 'PutObject')
+        self.objects[Bucket, Key] = dict(Body=Body, **headers)
+        return {'ETag': self.etag(Body)}
+
+    @staticmethod
+    def etag(data):
+        return '"' + hashlib.md5(data).hexdigest() + '"'
+
+    def get_paginator(self, method):
+        assert method == 'list_objects_v2'
+        return self
+
+    def paginate(self, **args):
+        yield {}
+        for row in self.list_objects_v2(**args)['Contents']:
+            yield {'Contents': [row]}
+
+    def list_objects_v2(self, *, Bucket, Prefix, MaxKeys=None):
+        rows = [dict(Key=key, ETag=self.etag(obj['Body']), Size=len(obj['Body']))
+                for (bucket, key), obj in sorted(self.objects.items())
+                if bucket == Bucket and key.startswith(Prefix)]
+        return {'Contents': rows[:MaxKeys]}
+
+    def get_object(self, *, Bucket, Key, IfMatch=None):
+        assert Bucket == gallery.ORIGINALS
+        data = self.objects[Bucket, Key]['Body']
+        assert IfMatch is None or IfMatch == self.etag(data)
+        self.reads.append(Key)
+        return {'Body': BytesIO(data)}
+
+
+class StaticTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name)
+        self.s3 = StaticBuckets()
+        self.body = b'PK\x00' + bytes(range(256)) * 1200
+        self.job = dict(id='b' * 32, kind='file', size=len(self.body), title='Test',
+                        created=100, preview='', filename='Family ♥.zip',
+                        digest=hashlib.sha256(self.body).hexdigest())
+        self.key = 'static/keepsakes/' + self.job['id'] + '.bin'
+        self.receipts = []
+
+    def send(self):
+        return worker.send_keepsakes(self.path, self.s3, [self.job],
+                                     self.receipts.append, lambda _: self.body)
+
+    def test_publish_identical_bytes_and_retry_after_lost_receipt(self):
+        for _ in range(2):
+            self.assertEqual(self.send(), 0)
+        self.assertEqual(len(self.s3.objects), 3)
+        for bucket in (gallery.ORIGINALS, gallery.LIVE):
+            self.assertEqual(self.s3.objects[bucket, self.key]['Body'], self.body)
+        site = self.s3.objects[gallery.LIVE, self.key]
+        self.assertEqual(site['ContentType'], 'application/octet-stream')
+        self.assertIn('attachment', site['ContentDisposition'])
+        self.assertIn('Family%20%E2%99%A5.zip', site['ContentDisposition'])
+        self.assertIn('no-store', site['CacheControl'])
+        record = self.s3.objects[gallery.ORIGINALS, 'keepsakes-index/' + self.job['id'] + '.json']
+        self.assertEqual(json.loads(record['Body']), self.job)
+        self.assertEqual(self.receipts, [{'published_keepsake': [self.job['id'], self.job['digest']]}]*2)
+        self.assertEqual(worker.keepsakes.reconcile(self.s3), 0)
+        self.assertEqual(self.s3.reads, [])
+
+    def test_hourly_repair_after_site_failure_without_queue_or_build(self):
+        self.s3.fail_site = True
+        with self.assertLogs('photos-intake', level='ERROR'):
+            self.assertEqual(self.send(), 1)
+        self.assertFalse(self.receipts)
+        self.s3.fail_site = False
+        def offline(_):
+            raise OSError('offline')
+        with self.assertLogs('photos-intake', level='ERROR'):
+            self.assertEqual(worker.hourly_keepsakes(self.path, self.s3, offline), 1)
+        self.assertEqual(self.s3.objects[gallery.LIVE, self.key]['Body'], self.body)
+        self.assertEqual(self.send(), 0)
+        self.assertEqual(len(self.receipts), 1)
+
+    def test_hourly_copies_only_new_static_keepsakes_and_never_replaces(self):
+        s3 = self.s3
+        key = 'static/keepsakes/archive/document.html'
+        s3.objects[gallery.ORIGINALS, key] = dict(Body=b'<p>Hello</p>')
+        s3.objects[gallery.ORIGINALS, 'static/existing.html'] = dict(Body=b'old')
+        s3.objects[gallery.LIVE, 'static/keepsakes/unlisted'] = dict(Body=b'original')
+        self.assertEqual(worker.keepsakes.reconcile(s3), 0)
+        self.assertEqual(s3.objects[gallery.LIVE, key]['ContentType'], 'application/octet-stream')
+        self.assertNotIn((gallery.LIVE, 'static/existing.html'), s3.objects)
+        self.assertEqual(s3.objects[gallery.LIVE, 'static/keepsakes/unlisted']['Body'], b'original')
+        s3.objects[gallery.ORIGINALS, key]['Body'] = b'changed'
+        with self.assertLogs('keepsakes', level='ERROR'):
+            self.assertEqual(worker.keepsakes.reconcile(s3), 1)
+        self.assertEqual(s3.objects[gallery.LIVE, key]['Body'], b'<p>Hello</p>')
+
+    def test_corrupt_or_conflicting_upload_never_acknowledged(self):
+        with self.assertRaises(ValueError):
+            worker.keepsakes.accept(self.s3, self.job, b'wrong')
+        self.assertFalse(self.s3.objects)
+        self.s3.objects[gallery.ORIGINALS, self.key] = dict(Body=b'original')
+        with self.assertLogs('photos-intake', level='ERROR'):
+            self.assertEqual(self.send(), 1)
+        self.assertFalse(self.receipts)
+        self.assertNotIn((gallery.LIVE, self.key), self.s3.objects)
+        self.assertEqual(self.s3.objects[gallery.ORIGINALS, self.key]['Body'], b'original')

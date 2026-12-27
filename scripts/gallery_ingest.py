@@ -457,6 +457,14 @@ def main():
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     state = args.state.expanduser().resolve()
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    failures = 0
+    if args.command == "run":
+        from uploader.worker import hourly_keepsakes
+        try:
+            failures = hourly_keepsakes(state, Storage(args.profile).client)
+        except Exception as exc:
+            log.error("Keepsake publication deferred (%s)", type(exc).__name__)
+            failures = 1
     with (state / "worker.lock").open("a") as lock, closing(connect(state)) as db:
         try:
             if args.command == "status":
@@ -472,7 +480,7 @@ def main():
                 if args.command != "run":
                     raise ValueError("Another gallery operation is running")
                 log.info("A gallery worker already holds the lock")
-                return 0
+                return int(bool(failures))
             if args.command == "seed":
                 if args.seed_from is None:
                     parser.error("--seed-from is required when seeding")
@@ -487,7 +495,7 @@ def main():
         except Exception:
             log.exception("Gallery run did not complete")
             return 1
-    return 0
+    return int(bool(failures))
 
 
 if __name__ == "__main__":

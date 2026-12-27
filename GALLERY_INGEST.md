@@ -44,3 +44,19 @@ Mac intake job triggers the same publisher as soon as photos are ready and
 shares the hourly job's lock and checkpoints. Install both jobs together
 when changing the worker or templates. Run upload regressions with
 `.venv/bin/python -m unittest scripts.test_photo_upload`.
+
+## Keepsakes
+
+The Mac also handles a separate, create-only publication path. The 25-second
+intake check picks up staged files and UTF-8 letters over the private SSH
+exchange. Originals holds their unchanged bytes in `static/keepsakes/` and a
+recovery record per ID in `keepsakes-index/`. Only the bytes go to the matching
+key on the private site. The hourly run retries the queue and reconciles that
+static prefix independently, even when there are no gallery changes. A missing
+target is repaired. Conflicts are logged without names and never overwritten.
+There is no gallery build, metadata conversion or deletion for these files.
+
+For operator changes to the Mac worker, run the gallery and photo upload tests
+in a clean reviewed worker-only revision, then `python -m uploader.deploy mac`.
+Check both launchd jobs and their pinned directories before releasing the
+web service through Factory. Keep the accepted gallery snapshot and locks.

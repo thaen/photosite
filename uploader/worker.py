@@ -22,6 +22,7 @@ from PIL import Image, ImageOps
 from pillow_heif import register_heif_opener
 
 from scripts import gallery_ingest as gallery
+from uploader import keepsakes
 from uploader.service import MAX_BYTES, valid_album, valid_id
 
 register_heif_opener(thumbnails=False, decode_threads=2)
@@ -224,6 +225,48 @@ def index(state, db):
     tmp.replace(memo)
 
 
+def fetch_keepsake(ident):
+    if not valid_id(ident):
+        raise ValueError("Invalid transfer ID")
+    # Never put filenames, IDs or file bytes in a command line or log.
+    return subprocess.run(
+        [*ssh_args(),
+         "sudo -n -u photos-upload /usr/bin/python3 -IB /opt/photos-upload/current/service.py export"],
+        input=ident.encode(), stdout=subprocess.PIPE, check=True, timeout=180,
+    ).stdout
+
+
+def send_keepsakes(state, client, jobs, exchange=sync, fetch=fetch_keepsake):
+    if not jobs:
+        return 0
+    failed = 0
+    with (state / "keepsakes.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        for job in jobs:
+            try:
+                keepsakes.accept(client, job, fetch(job["id"]))
+                exchange({"published_keepsake": [job["id"], job["digest"]]})
+            except Exception as exc:
+                log.error("Keepsake deferred (%s)", type(exc).__name__)
+                failed += 1
+    return failed
+
+
+def hourly_keepsakes(state, client, exchange=sync, fetch=fetch_keepsake):
+    # Retry even if either the upload poller or its connection is down.
+    failed = 0
+    try:
+        jobs = exchange({"pending_keepsakes": True}).get("keepsakes", [])
+        failed = send_keepsakes(state, client, jobs, exchange, fetch)
+    except Exception as exc:
+        log.error("Keepsake queue unavailable (%s)", type(exc).__name__)
+        failed += 1
+    return failed + keepsakes.reconcile(client)
+
+
 def cycle(state, db, storage, exchange=sync):
     remote = exchange({})
     update = {}
@@ -255,6 +298,7 @@ def cycle(state, db, storage, exchange=sync):
         ]
     if update:
         exchange(update)
+    send_keepsakes(state, storage.client, remote.get("keepsakes"), exchange)
     if not remote["jobs"]:
         return
     processing = []
