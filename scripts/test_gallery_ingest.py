@@ -141,5 +141,11 @@ class GalleryIngestTest(unittest.TestCase):
             self.assertEqual((root / "uploads").read_text().count("first.txt"), 2)
 
 
+def load_tests(loader, tests, pattern):
+    """Keep the upload path in Factory's regular Photos check."""
+    tests.addTests(loader.loadTestsFromName("scripts.test_photo_upload"))
+    return tests
+
+
 if __name__ == "__main__":
     unittest.main()

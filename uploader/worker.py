@@ -211,7 +211,9 @@ def index(state, db):
     memo = state / "photo-hashes.json"
     cache = json.loads(memo.read_text()) if memo.exists() else {}
     hashes = {}
-    for key, etag in db.execute("SELECT key,etag FROM source WHERE status='done'"):
+    # Do not hold a SQLite read cursor open while hashing gigabytes of photos.
+    sources = db.execute("SELECT key,etag FROM source WHERE status='done'").fetchall()
+    for key, etag in sources:
         if not gallery.gallery_key(key):
             continue
         sha = cache.get(etag) or gallery.digest(root / key)
@@ -227,15 +229,24 @@ def cycle(state, db, storage, exchange=sync):
     update = {}
     accepted = gallery.value(db, "accepted")
     if remote["baseline"] != accepted:
-        update.update(
-            index=list(index(state, db)),
-            baseline=accepted,
-            albums=[
-                p.name
-                for p in (state / accepted / "content/galleries").iterdir()
-                if p.is_dir()
-            ],
-        )
+        # A publisher can retire the accepted directory during an index refresh.
+        # Defer the refresh if that job already owns the snapshot.
+        with (state / "worker.lock").open("a") as snapshot:
+            try:
+                fcntl.flock(snapshot, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                accepted = gallery.value(db, "accepted")
+                update.update(
+                    index=list(index(state, db)),
+                    baseline=accepted,
+                    albums=[
+                        p.name
+                        for p in (state / accepted / "content/galleries").iterdir()
+                        if p.is_dir()
+                    ],
+                )
     if remote["needed"]:
         update["grants"] = [
             grant(storage.client, k)

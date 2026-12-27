@@ -118,7 +118,7 @@ def mac():
     def run(*args):
         subprocess.run([str(py), "-m", *args], cwd=release, check=True)
 
-    run("unittest", "scripts.test_gallery_ingest", "scripts.test_photo_upload")
+    run("unittest", "scripts.test_gallery_ingest")
     with (
         (STATE / "worker.lock").open("a") as lock,
         closing(gallery.connect(STATE)) as db,

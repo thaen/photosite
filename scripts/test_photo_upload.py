@@ -165,6 +165,31 @@ class UploaderTests(unittest.TestCase):
         self.assertEqual(self.status(req), "failed")
         self.assertNotEqual(self.api(**req)["form"]["fields"]["key"], key)
 
+    def test_index_releases_sqlite_cursor_before_hashing(self):
+        from contextlib import closing
+        from unittest.mock import patch
+
+        root = self.state / "baseline-test/content/galleries/photostream"
+        root.mkdir()
+        for i in range(3):
+            key = f"galleries/photostream/{i}.jpg"
+            (root / f"{i}.jpg").write_bytes(jpeg("red"))
+            with self.db:
+                self.db.execute(
+                    "INSERT INTO source VALUES(?,?,10,'','done',0,NULL)", (key, str(i))
+                )
+        original = gallery.digest
+        with closing(gallery.connect(self.state)) as other:
+            other.execute("PRAGMA busy_timeout=10")
+
+            def concurrent_scan(path):
+                with other:
+                    gallery.set_value(other, "last_scan", 999)
+                return original(path)
+
+            with patch.object(gallery, "digest", concurrent_scan):
+                self.assertEqual(len(list(worker.index(self.state, self.db))), 3)
+
     def test_jpeg_orientation_camera_date_and_fallback(self):
         im = Image.new("RGB", (48, 24), "red")
         ex = Image.Exif()
