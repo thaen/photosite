@@ -97,6 +97,14 @@
       this.cleanup = () => window.removeEventListener('resize', position);
       // Keep game shortcuts and editor hotkeys out of the disclosure.
       for (const type of ['keydown','keyup','click']) root.addEventListener(type, event => event.stopPropagation());
+      root.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !panel.matches(':popover-open')) return;
+        // Native light dismissal can leave keyboard focus on the document
+        // when the active link is inside a shadow tree.
+        event.preventDefault();
+        panel.hidePopover();
+        button.focus({preventScroll:true});
+      });
       panel.addEventListener('click', event => {
         if (event.target.closest('a')) panel.hidePopover();
       });
