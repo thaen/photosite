@@ -53,6 +53,36 @@ def jpeg(color):
 
 
 class GalleryIngestTest(unittest.TestCase):
+    def test_gallery_starts_only_first_row_and_reserves_every_thumbnail(self):
+        import re
+        from jinja2 import FileSystemLoader, StrictUndefined
+        from jinja2.sandbox import SandboxedEnvironment
+
+        env = SandboxedEnvironment(loader=FileSystemLoader(ingest.ROOT / "templates"),
+                                   undefined=StrictUndefined)
+        groups = [dict(description=f"Month {n}", photos=[
+            dict(name=f"frame {i}", htmlid=f"lframe {i}", galname="test", xdim=333, ydim=250)
+            for i in range(n * 5, n * 5 + 5)]) for n in range(20)]
+        for template, extra in (("index", {"galleries": []}), ("gallery_template", {}),
+                                ("swipegallery", {})):
+            html = env.get_template(template + ".html.tmpl").render(
+                groups=groups, galname="test", title="Test", **extra)
+            self.assertNotIn("fonts.googleapis", html)
+            self.assertIn("photosite-report.js", html)
+            active = re.sub(r"<noscript>.*?</noscript>", "", html, flags=re.S | re.I)
+            images = re.findall(r"<img\b[^>]*>", active, re.I)
+            if template == "swipegallery":
+                self.assertEqual(images, [], "preload scanner must not start full-size images")
+                self.assertIn('id="lframe 99"', active)
+                self.assertIn('href="large/frame 99.jpg"', active)
+                continue
+            self.assertEqual(len(images), 100)
+            self.assertEqual(sum(' src="' in image for image in images), 6)
+            self.assertEqual(sum('data-src="' in image for image in images), 94)
+            self.assertTrue(all('width="333" height="250"' in image for image in images))
+            self.assertIn('/test/swipe.html#lframe 99', active)
+            self.assertNotIn('/large/', active)
+
     def test_staging_resumes_after_partial_upload_with_original_dates_preserved(self):
         with TemporaryDirectory(prefix="photosite-staging-") as folder:
             root = Path(folder)

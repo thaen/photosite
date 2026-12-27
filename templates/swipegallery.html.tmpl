@@ -1,54 +1,92 @@
 {% include 'head.html' %}
-<BODY class="swipegallery">
+<body class="swipegallery">
+<noscript><style>.swipeable a {display:block;color:white;font-size:1rem}</style></noscript>
 <div class="slider">
-  <div class="slides">
-    {% for group in groups %}
-    {% for photo in group.photos %}
-    <div class="swipeable" id="{{photo.htmlid}}">
-      <A name="#l{{photo.name}}">
-	<IMG SRC="/{{photo.galname}}/large/{{photo.name}}.jpg"
-	     loading="lazy" />
-      </A>
-    </div>
-    {% endfor %}
-    {% endfor %}
+  {# Snap points remain addressable without preloading the large images. #}
+  <div class="slides" style="scroll-behavior:auto">
+    {% for group in groups -%}
+    {% for photo in group.photos -%}
+    <div class="swipeable" id="{{ photo.htmlid|e }}"><a hidden href="large/{{ photo.name|e }}.jpg">Open photo</a></div>
+    {% endfor -%}
+    {% endfor -%}
   </div>
 </div>
-<DIV class="gal-nav gal-home">
-  <A HREF="index.html">Back to gallery</A>
-</DIV>
+<div class="gal-nav gal-home"><a href="index.html">Back to gallery</a></div>
+<script>
+  (() => {
+    const strip = document.querySelector('.slides');
+    const slides = Array.from(strip.children);
+    if (!slides.length) return;
 
-<SCRIPT>
-  // define an observer instance
-  var observer = new IntersectionObserver(onIntersection, {
-      root: null,   // default is the viewport
-      threshold: .8 // percentage of target's visible area. Triggers "onIntersection"
-  });
-  // callback is called on intersection change
-  function onIntersection(entries, opts) {
-      entries.forEach(entry => {
-	  if (entry.target.classList.contains('executed')) {
-              // https://stackoverflow.com/questions/53214116/intersectionobserver-callback-firing-immediately-on-page-load
-	      console.log("updating hash " + entry.target.id);
-//              location.hash = entry.target.id;
-	      history.replaceState(null, null, '#' + entry.target.id);
-          }
-	  entry.target.classList.add('executed');
-      });
-  }
-  // Chrome sometimes seems to skip the whole "obey the anchor link" thing, so force it.
-  setTimeout(function() {
-      console.log(location.hash);
-      document
-	  .querySelector(location.hash)
-	  .scrollIntoView({ behavior: "smooth", block: "start" });
-  }, 300);
-  // Don't add observers right away. This avoids racing actual page loads and updating the hash while building the page.
-  setTimeout(function() {
-      document.querySelectorAll('.swipeable').forEach(elem => {
-	  observer.observe( elem )
-      });
-  }, 2000);  
-</SCRIPT>
+    // Use small previews while moving. Retain at most three decoded photos.
+    let current = -1;
+    let timer;
+    function show(index) {
+      if (index === current) return;
+      if (current >= 0) {
+        for (let i = current - 1; i <= current + 1; i++) {
+          const slide = slides[i];
+          if (!slide || Math.abs(i - index) <= 1) continue;
+          for (const image of slide.children) image.removeAttribute('src');
+          slide.replaceChildren();
+        }
+      }
+      current = index;
+      for (const i of [index, index - 1, index + 1]) {
+        const slide = slides[i];
+        if (!slide || slide.querySelector('img')) continue;
+        // Read the fallback link only once, when this slide comes into range.
+        slide.dataset.file ||= slide.firstElementChild.getAttribute('href').slice('large/'.length);
+        const preview = new Image();
+        preview.fetchPriority = i === index ? 'high' : 'low';
+        preview.src = 'thumbnails/' + slide.dataset.file;
+        slide.replaceChildren(preview);
+      }
+    }
 
+    function settle() {
+      clearTimeout(timer);
+      const slide = slides[current];
+      if (decodeHash() !== slide.id) history.replaceState(null, '', '#' + slide.id);
+      if (slide.querySelector('[data-full]')) return;
+      // Keep the preview on screen until the selected original is ready.
+      const preview = slide.firstElementChild;
+      const full = new Image();
+      full.dataset.full = 'true';
+      full.hidden = true;
+      full.fetchPriority = 'high';
+      full.onload = () => {
+        if (full.parentElement !== slide) return;
+        full.hidden = false;
+        preview.remove();
+      };
+      full.onerror = () => full.remove();
+      slide.append(full);
+      full.src = 'large/' + slide.dataset.file;
+    }
+
+    function decodeHash() {
+      try { return decodeURIComponent(location.hash.slice(1)); }
+      catch { return ''; }
+    }
+
+    function openSelected() {
+      const id = decodeHash();
+      const index = Math.max(0, slides.findIndex(slide => slide.id === id));
+      strip.scrollLeft = index * strip.clientWidth;
+      show(index);
+      settle();
+    }
+
+    strip.addEventListener('scroll', () => {
+      const index = Math.round(strip.scrollLeft / strip.clientWidth);
+      if (!slides[index]) return;
+      show(index);
+      clearTimeout(timer);
+      timer = setTimeout(settle, 140);
+    }, {passive:true});
+    window.addEventListener('hashchange', openSelected);
+    openSelected();
+  })();
+</script>
 {% include 'foot.html' %}

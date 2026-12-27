@@ -1,17 +1,38 @@
+{# Let the preload scanner start the first row even before CSS arrives. #}
+{% set grid = namespace(count=0) %}
+<style>.gallery img[data-src] {visibility:hidden}</style>
+<noscript><style>.gallery img[data-src] {display:none}</style></noscript>
 {% for group in groups %}
 <p class="dark padded lighttext"><b>{{ group.description }}</b></p>
-<UL class="gallery">
-  {% for photo in group.photos %}
-  <LI>
-    <A HREF="/{{photo.galname}}/swipe.html#{{photo.htmlid}}">
-      <IMG SRC="/{{photo.galname}}/thumbnails/{{photo.name}}.jpg"
-	   loading="lazy"
-	   class="galthumb"
-	   width="{{photo.xdim}}"
-	   height="{{photo.ydim}}" />
-    </A>
-  </LI>
-  {% endfor %}
-  <LI></LI>
-</UL>
+<ul class="gallery">
+{% for photo in group.photos -%}
+  {% set grid.count = grid.count + 1 -%}
+  {% set thumb = "/" ~ photo.galname ~ "/thumbnails/" ~ photo.name ~ ".jpg" -%}
+  <li><a href="/{{ photo.galname|e }}/swipe.html#{{ photo.htmlid|e }}">
+  <img class="galthumb" width="{{ photo.xdim }}" height="{{ photo.ydim }}"
+    {% if grid.count <= 6 %}src="{{ thumb|e }}" fetchpriority="high"{% else %}data-src="{{ thumb|e }}" loading="lazy"{% endif %}>
+  {% if grid.count > 6 %}<noscript><img class="galthumb" src="{{ thumb|e }}"></noscript>{% endif %}</a></li>
+{% endfor -%}
+<li></li>
+</ul>
 {% endfor %}
+<script>
+  // Native lazy loading alone can fetch several screens of private images.
+  // Leave their measured boxes in the flex grid and start the next rows early.
+  (() => {
+    const pending = document.querySelectorAll('.galthumb[data-src]');
+    function load(image) {
+      image.src = image.dataset.src;
+      image.removeAttribute('data-src');
+    }
+    if (!window.IntersectionObserver) return pending.forEach(load);
+    const observer = new IntersectionObserver(entries => {
+      for (const {target, isIntersecting} of entries) {
+        if (!isIntersecting) continue;
+        observer.unobserve(target);
+        load(target);
+      }
+    }, {rootMargin: '320px 0px'});
+    pending.forEach(image => observer.observe(image));
+  })();
+</script>

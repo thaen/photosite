@@ -6,8 +6,8 @@
     <meta name="theme-color" content="#073e50">
     <link rel="manifest" href="/add-photos/manifest.webmanifest" crossorigin="use-credentials">{% else %}<TITLE>Hello.</TITLE>{% endif %}
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="preconnect" href="https://fonts.gstatic.com">
-    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300&display=swap" rel="stylesheet">
+    {% if groups is not defined %}<link rel="preconnect" href="https://fonts.gstatic.com">
+    <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@300&display=swap" rel="stylesheet">{% endif %}
     <link rel="stylesheet" href="/static/styles.css">
     <link rel="stylesheet" href="/static/family-reports/bug-report.css">
     <script type="module" src="/static/family-reports/photosite-report.js"></script>
