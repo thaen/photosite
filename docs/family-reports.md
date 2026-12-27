@@ -1,7 +1,6 @@
 # Family Photos bug reports
 
-**Report bug** and **Family home** are available on the homepage, gallery,
-swipe, individual photo and music views. Family home links to
+Open **Family menu** in the upper right for **Report bug** and the other family apps on the homepage, gallery, swipe, individual photo and music views. Family home links to
 <https://tabby.troubles-roll-by.net/>. The shared script uses the existing
 navigation slot on Add photos. Reporting works on the activated Photos site
 without a separate network connection to the home Mac.

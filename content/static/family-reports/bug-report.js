@@ -199,7 +199,9 @@ function createDialog(snapshot) {
 }
 
 export function registerBugReporter(snapshot) {
-  const controls = document.createElement('div');
+  const controls = document.createElement('family-menu');
+  controls.setAttribute('app', 'photos');
+  if (location.pathname.startsWith('/add-photos/')) controls.setAttribute('keep-page', '');
   controls.className = 'family-report-controls';
   controls.innerHTML = `
     <a href="https://tabby.troubles-roll-by.net/" referrerpolicy="no-referrer" aria-label="Family home" title="Family home">

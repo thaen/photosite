@@ -7,7 +7,7 @@
 .family-report-controls.bug-report-floating {
   position: fixed;
   z-index: 10;
-  bottom: max(10px, env(safe-area-inset-bottom));
+  top: max(10px, env(safe-area-inset-top));
   right: max(10px, env(safe-area-inset-right));
   border-radius: 12px;
   box-shadow: 0 2px 10px #0003;
@@ -59,6 +59,19 @@
 @media (max-width: 720px) {
   .family-report-controls a span { display: none; }
 }
+family-menu.family-report-controls:defined {
+  position: absolute;
+  z-index: 10;
+  top: max(10px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  background: none;
+  box-shadow: none;
+}
+body.swipegallery family-menu.family-report-controls:defined,
+body:has(.gal-imgbox) family-menu.family-report-controls:defined { position: fixed; }
+/* Existing generated album pages have a right-floated home link. */
+body:has(family-menu:defined) > div:first-child:has(> p > a[href="/"]) { margin-right: 60px; }
+body:has(family-menu:defined) .photostream + .column > .padded:first-child { padding-right: 64px; }
 .bug-report-dialog {
   box-sizing: border-box;
   width: min(480px, calc(100vw - 24px));

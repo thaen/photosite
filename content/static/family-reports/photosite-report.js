@@ -1,3 +1,4 @@
+import './family-menu.js';
 import {registerBugReporter} from './bug-report.js';
 
 // Keep gallery paths, never URL credentials, query parameters or arbitrary fragments.

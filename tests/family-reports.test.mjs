@@ -60,7 +60,7 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   document.selectors[view] = new Element();
   if (mount) document.selectors['[data-family-report-nav]'] = nav;
   document.body = body;
-  document.createElement = tag => ({dialog, div:controls})[tag] ?? new Element();
+  document.createElement = tag => ({dialog, 'family-menu':controls})[tag] ?? new Element();
   const fields = [];
   document.querySelectorAll = selector => selector === 'img' ? images :
     fields.filter(field => selector.split(', ').includes(field.selector));
@@ -102,6 +102,8 @@ async function fixture(t, {path = '/trips/swipe.html', mount = false, stored = [
   await import('../content/static/family-reports/photosite-report.js?fixture=' + ++fixtureId);
   assert.ok((mount ? nav : body).children.includes(controls));
   assert.match(controls.innerHTML, /href="https:\/\/tabby\.troubles-roll-by\.net\/"/);
+  assert.equal(controls.attributes.app, 'photos');
+  assert.equal('keep-page' in controls.attributes, path.startsWith('/add-photos/'));
   assert.match(controls.innerHTML, /Report bug/);
   t.after(() => { if (dialog.open) dialog.close(); });
   return {
