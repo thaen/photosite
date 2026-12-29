@@ -80,13 +80,19 @@ def sync(data):
 
 def grant(s3, kind):
     slot = uuid4().hex
-    lifetime = {"normal": 3600, "reserve": 86400}[kind]
+    lifetime = {"normal": 3600, "reserve": 86400, "keepsake": 86400}[kind]
     form = s3.generate_presigned_post(
         Bucket=BUCKET,
         Key=INBOX + slot,
         Conditions=[["content-length-range", 1, MAX_BYTES]],
         ExpiresIn=lifetime,
     )
+    if kind == "keepsake":
+        # Only the intake service receives the read grant for this exact object.
+        form = {"upload": form, "read": s3.generate_presigned_url(
+            "get_object", Params={"Bucket": BUCKET, "Key": INBOX + slot},
+            ExpiresIn=lifetime,
+        )}
     return {
         "slot": slot,
         "kind": kind,
@@ -296,6 +302,17 @@ def cycle(state, db, storage, exchange=sync):
             for k, n in remote["needed"].items()
             for _ in range(min(n, 512))
         ]
+    cleared = []
+    for slot in remote.get("cleanup_slots", []):
+        if not valid_id(slot):
+            raise ValueError("Unexpected cleanup slot")
+        try:
+            storage.client.delete_object(Bucket=BUCKET, Key=INBOX + slot)
+            cleared.append(slot)
+        except (BotoCoreError, ClientError, OSError) as exc:
+            log.error("Keepsake cleanup deferred (%s)", type(exc).__name__)
+    if cleared:
+        update["cleared_slots"] = cleared
     if update:
         exchange(update)
     send_keepsakes(state, storage.client, remote.get("keepsakes"), exchange)

@@ -108,6 +108,26 @@ class UploaderTests(unittest.TestCase):
     def cycle(self):
         worker.cycle(self.state, self.db, self.storage, self.exchange)
 
+    def test_keepsake_grants_and_temporary_cleanup_are_scoped(self):
+        from unittest.mock import Mock
+        from urllib.parse import urlsplit
+
+        form = worker.grant(s3(), 'keepsake')['form']
+        self.assertEqual(urlsplit(form['read']).path, '/' + form['upload']['fields']['key'])
+        self.assertNotIn('read', worker.grant(s3(), 'normal')['form'])
+        slot = uuid4().hex
+        remote = dict(cleanup_slots=[slot], needed={}, baseline='baseline-test', jobs=[])
+        exchange = Mock(return_value=remote)
+        storage = Mock()
+        worker.cycle(self.state, self.db, storage, exchange)
+        storage.client.delete_object.assert_called_once_with(Bucket=worker.BUCKET, Key=worker.INBOX + slot)
+        exchange.assert_called_with({'cleared_slots': [slot]})
+        exchange.reset_mock()
+        storage.client.delete_object.side_effect = OSError()
+        with self.assertLogs('photos-intake', level='ERROR'):
+            worker.cycle(self.state, self.db, storage, exchange)
+        exchange.assert_called_once_with({})
+
     def test_scoped_and_idempotent(self):
         req = reservation(b"body")
         for bad in (
