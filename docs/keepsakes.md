@@ -15,13 +15,22 @@ read the collection. Recent titles appear alongside the original links.
 
 ## Storage and recovery
 
-The upload service on Lightsail makes new files and letters immediately
-available to the family. It keeps an index and temporary transfer data in
+The browser reserves a private upload through the same Photos API as Add
+photos. CloudFront rejects ordinary file-sized requests to the API, so only
+metadata and receipts travel that route. The browser sends nonempty files and
+letters directly to an exact temporary S3 key. An empty file uses the original
+header-only save. The Mac supplies a separate pool of 128 paired forms and
+read URLs valid for up to a day. Only Lightsail gets the signed read URL.
+The upload service checks length and SHA-256 while reading the staged object
+and makes the verified file or letter immediately available to the family. It keeps an index and temporary transfer data in
 `/var/lib/photos-upload/keepsakes.sqlite3`. Keep that database across releases.
 The private SSH exchange lets the [Mac publisher](../GALLERY_INGEST.md) pick
 up pending items every 25 seconds while logged in and awake. The hourly job
 also drains the queue and repairs missing static copies from Originals.
-If the Mac is offline, uploads wait on Lightsail and remain readable there.
+While the Mac is offline, saved uploads remain readable on Lightsail. New
+uploads require an unexpired form. After a save, the Mac clears the temporary
+S3 key on its next intake cycle. Abandoned reservations are cleaned up an hour
+after expiry. A successful storage POST alone is not a save confirmation.
 
 The Mac checks the length and SHA-256 before writing each item unchanged to
 `static/keepsakes/<id>.bin` in Originals. Letters use `.txt` and UTF-8.
@@ -40,7 +49,7 @@ the file, confirm the site copy, then restore the record as published with an
 empty blob. Never overwrite pending records. Replaying a receipt is safe.
 
 Release through Factory. The gallery route checks Tally first. Only the
-existing same-origin upload endpoint accepts writes. A binary request has
-one short JSON line followed by the file bytes. The service also enforces
-the size limits. Downloads are attachments. Only recognized raster images
+existing same-origin API can issue or confirm a reservation. Legacy
+binary requests have a short JSON line followed by the bytes. Both save paths
+enforce the same size limits. Downloads are attachments. Only recognized raster images
 have a separate preview and the reader renders letters as plain text.

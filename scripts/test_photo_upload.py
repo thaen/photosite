@@ -279,7 +279,7 @@ class KeepsakeTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.server = SimpleNamespace(db_path=Path(temp.name) / 'intake.sqlite3')
 
-    def call(self, path, body=None, *, origin=service.ORIGIN, length=None, head=False):
+    def call(self, path, body=None, *, origin=service.ORIGIN, length=None, head=False, mime='application/octet-stream'):
         from email.message import Message
 
         h = object.__new__(service.Handler)
@@ -287,7 +287,7 @@ class KeepsakeTests(unittest.TestCase):
         h.command = 'HEAD' if head else 'POST' if body is not None else 'GET'
         h.headers = Message()
         h.headers['Origin'] = origin
-        h.headers['Content-Type'] = 'application/octet-stream'
+        h.headers['Content-Type'] = mime
         h.headers['Content-Length'] = str(len(body or b'') if length is None else length)
         h.rfile, h.wfile = BytesIO(body or b''), BytesIO()
         meta = {}
@@ -301,6 +301,57 @@ class KeepsakeTests(unittest.TestCase):
                title='December', **kwargs):
         meta = dict(id=ident, filename=filename, title=title, kind=kind)
         return self.call('/add-photos/api', json.dumps(meta).encode() + b'\n' + data, **kwargs)
+
+    def test_direct_keepsake_verified_before_save_and_cleanup(self):
+        from unittest.mock import patch
+
+        intake = self.server.db_path
+        grant = worker.grant(s3(), 'keepsake')
+        service.publisher_exchange(intake, {'grants': [grant]})
+        content = b'%PDF-1.4\n' + b' ' * 75985 + b'%%EOF\n'
+        meta = dict(id=uuid4().hex, title='Letter', filename='Family letter copy.pdf',
+                    kind='file', size=len(content), sha=hashlib.sha256(content).hexdigest())
+
+        def post(op, status=200, **extra):
+            data = dict(meta, op='keepsake-' + op, **extra)
+            headers, body = self.call('/add-photos/api', json.dumps(data).encode(), mime='application/json')
+            self.assertEqual(headers['status'], status)
+            self.assertNotIn(b'X-Amz-Signature', body)
+            return json.loads(body)
+
+        # The private read grant must never be returned to either upload form.
+        with self.assertRaises(ValueError):
+            with service.database(intake) as db:
+                service.request(db, reservation(b'photo'))
+        post('start', 400, size=service.MAX_BYTES + 1)
+        start = post('start')
+        self.assertEqual(start, post('start'))
+        self.assertEqual(start['form'], grant['form']['upload'])
+        slot = start['slot']
+        with patch('uploader.service.urllib.request.build_opener') as build:
+            read = build.return_value.open
+            post('finish', 400, id=uuid4().hex, slot=slot)
+            read.assert_not_called()
+            def stream(data):
+                body = BytesIO(data)
+                body.headers = {'Content-Length': str(len(data))}
+                return body
+            read.side_effect = [OSError(), stream(content[1:]), stream(b'x' * len(content)), stream(content)]
+            for status in (503, 400, 400):
+                post('finish', status, slot=slot)
+                self.assertEqual(service.publisher_exchange(intake, {})['cleanup_slots'], [])
+                self.assertEqual(json.loads(self.call('/keepsakes/items')[1])['items'], [])
+            receipt = post('finish', slot=slot)
+            self.assertEqual(read.call_args.args[0], grant['form']['read'])
+            self.assertEqual(receipt, dict(id=meta['id'], state='saved'))
+            self.assertEqual(post('start'), receipt)
+            self.assertEqual(post('finish', slot=slot), receipt)
+            post('start', 400, title='Changed')
+            self.assertEqual(read.call_count, 4)
+        self.assertEqual(self.call('/keepsakes/download/' + meta['id'])[1], content)
+        self.assertEqual(service.publisher_exchange(intake, {})['cleanup_slots'], [slot])
+        service.publisher_exchange(intake, {'cleared_slots': [slot]})
+        self.assertFalse(service.publisher_exchange(intake, {})['cleanup_slots'])
 
     def test_any_file_roundtrip_retries_and_photo_isolation(self):
         data = b'PK\0' + bytes(range(256)) * 1600

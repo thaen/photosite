@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import struct
 import sys
 import tempfile
 import time
+import urllib.request
 import zlib
 from contextlib import closing
 from functools import lru_cache
@@ -128,7 +130,7 @@ MANIFEST["icons"] = [
 ]
 
 
-CAPACITY = {"normal": 128, "reserve": 512}
+CAPACITY = {"normal": 128, "reserve": 512, "keepsake": 128}
 RESERVED = {
     "family-app",
     "static",
@@ -270,7 +272,7 @@ def request(db, data):
             "album": album,
         }
     grant = db.execute(
-        """SELECT * FROM grants WHERE expires>? AND slot NOT IN (SELECT slot FROM jobs)
+        """SELECT * FROM grants WHERE kind IN ('normal','reserve') AND expires>? AND slot NOT IN (SELECT slot FROM jobs)
              ORDER BY kind,expires LIMIT 1""",
         (now + 300,),
     ).fetchone()
@@ -307,7 +309,11 @@ def exchange(db, data):
         "INSERT OR IGNORE INTO albums VALUES(?)",
         [(a,) for a in data.get("albums", []) if valid_album(a)],
     )
-    db.execute("DELETE FROM grants WHERE expires<=?", (now,))
+    db.executemany("DELETE FROM grants WHERE slot=? AND kind='cleanup'",
+                   [(slot,) for slot in data.get("cleared_slots", [])])
+    # A failed or abandoned POST may have left a temporary object.
+    db.execute("UPDATE grants SET kind='cleanup',form='{}' WHERE kind='reserved' AND expires<=?", (now - 3600,))
+    db.execute("DELETE FROM grants WHERE expires<=? AND kind NOT IN ('cleanup','reserved')", (now,))
     for grant in data.get("grants", []):
         db.execute(
             "INSERT INTO grants VALUES(?,?,?,?)",
@@ -344,6 +350,8 @@ def exchange(db, data):
         )
     baseline = db.execute("SELECT value FROM info WHERE key='baseline'").fetchone()
     return {
+        "cleanup_slots": [row[0] for row in db.execute(
+            "SELECT slot FROM grants WHERE kind='cleanup' LIMIT 64")],
         "needed": needed,
         "jobs": [dict(r) for r in pending],
         "baseline": baseline[0] if baseline else "",
@@ -435,6 +443,10 @@ def save_keepsake(intake, source, length):
     meta = json.loads(line.decode("utf-8"))
     if not isinstance(meta, dict):
         raise ValueError()
+    return store_keepsake(intake, meta, source, length - len(line))
+
+
+def validate_keepsake(meta, size):
     ident, title, filename, kind = (meta.get(k) for k in ("id", "title", "filename", "kind"))
     if not valid_id(ident) or kind not in ("file", "letter"):
         raise ValueError()
@@ -445,9 +457,13 @@ def save_keepsake(intake, source, length):
         value.encode("utf-8")
     if "/" in filename or "\\" in filename or filename in (".", ".."):
         raise ValueError()
-    size = length - len(line)
     if not 0 <= size <= MAX_BYTES or kind == "letter" and not 0 < size <= 1024 * 1024:
         raise ValueError()
+    return ident, title.strip(), filename, kind
+
+
+def store_keepsake(intake, meta, source, size, expected=None):
+    ident, title, filename, kind = validate_keepsake(meta, size)
     with tempfile.TemporaryFile() as temp:
         remaining = size
         digest = hashlib.sha256()
@@ -458,6 +474,8 @@ def save_keepsake(intake, source, length):
             temp.write(chunk)
             digest.update(chunk)
             remaining -= len(chunk)
+        if expected is not None and digest.hexdigest() != expected:
+            raise ValueError("File verification failed. Please upload it again.")
         temp.seek(0)
         if kind == "letter":
             if not temp.read().decode("utf-8").strip() or not filename.endswith(".txt"):
@@ -483,6 +501,64 @@ def save_keepsake(intake, source, length):
                         while chunk := temp.read(256 * 1024):
                             blob.write(chunk)
     return {"id": ident, "state": "saved"}
+
+
+def direct_keepsake(intake, data):
+    """Give the browser only an exact-key POST. Read back and verify before saving."""
+    size, digest = data.get("size"), data.get("sha")
+    if type(size) is not int or size <= 0 or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
+        raise ValueError("Invalid file size or checksum.")
+    ident, title, filename, kind = validate_keepsake(data, size)
+    with closing(keepsake_db(intake)) as db:
+        old = db.execute("SELECT title,filename,kind,size,digest FROM items WHERE id=?", (ident,)).fetchone()
+        if old:
+            if tuple(old) != (title, filename, kind, size, digest):
+                raise ValueError("This receipt already belongs to another item.")
+            return {"id": ident, "state": "saved"}
+
+    with closing(database(intake)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        if data["op"] == "keepsake-start":
+            retry = db.execute("""SELECT slot,form FROM grants WHERE kind='reserved'
+                                  AND json_extract(form,'$.id')=? AND expires>?""",
+                               (ident, int(time.time()) + 600)).fetchone()
+            if retry:
+                return {"id": ident, "state": "sending", "slot": retry["slot"],
+                        "form": json.loads(retry["form"])["upload"]}
+            row = db.execute("""SELECT slot,form FROM grants WHERE kind='keepsake'
+                                AND expires>? ORDER BY expires LIMIT 1""", (int(time.time()) + 600,)).fetchone()
+            if not row:
+                raise ValueError("Waiting for the home Mac to refresh upload slots. Please retry later.")
+            form = json.loads(row["form"])
+            form["id"] = ident
+            db.execute("UPDATE grants SET kind='reserved',form=? WHERE slot=?",
+                       (json.dumps(form), row["slot"]))
+            return {"id": ident, "state": "sending", "slot": row["slot"], "form": form["upload"]}
+
+        slot = data.get("slot")
+        if not valid_id(slot):
+            raise ValueError("Invalid upload slot.")
+        row = db.execute("SELECT form FROM grants WHERE slot=? AND kind='reserved'", (slot,)).fetchone()
+        if not row or (form := json.loads(row["form"]))["id"] != ident:
+            raise ValueError("Upload reservation expired. Please try again.")
+
+    # Never accept a read address from the browser or follow a storage redirect.
+    url = form["read"]
+    if not url.startswith("https://efj-originals-east-1.s3.us-east-1.amazonaws.com/photos-incoming/" + slot + "?"):
+        raise ValueError("Unexpected upload location.")
+    opener = urllib.request.build_opener(NoRedirect())
+    with opener.open(url, timeout=60) as response:
+        if int(response.headers.get("Content-Length", -1)) != size:
+            raise ValueError("Incomplete upload. Please try again.")
+        result = store_keepsake(intake, data, response, size, digest)
+    with closing(database(intake)) as db, db:
+        db.execute("UPDATE grants SET kind='cleanup',form='{}' WHERE slot=?", (slot,))
+    return result
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -603,12 +679,15 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.reply(400, {"error": "Invalid request."})
         try:
-            with closing(database(self.server.db_path)) as db, db:
-                result = request(db, data)
+            if data.get("op") in ("keepsake-start", "keepsake-finish"):
+                result = direct_keepsake(self.server.db_path, data)
+            else:
+                with closing(database(self.server.db_path)) as db, db:
+                    result = request(db, data)
             self.reply(200, result)
         except ValueError as e:
-            self.reply(400, {"error": str(e)})
-        except sqlite3.Error:
+            self.reply(400, {"error": str(e) or "Check the title, filename and size."})
+        except (sqlite3.Error, OSError, http.client.HTTPException):
             self.reply(503, {"error": "Please try again shortly."})
 
 

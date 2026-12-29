@@ -38,14 +38,56 @@ async function request(url, options = {}) {
     signal: AbortSignal.timeout(options.body ? 300000 : 30000),
   });
   if (res.status === 401) throw Error('Reopen Photos in another tab to confirm your sign-in, then retry.');
-  if (!res.ok) throw Error('Please try again.');
+  if (res.status === 403) throw Error('Photos blocked the request (403). Please report this if it continues.');
+  if (res.status === 413) throw Error('The upload is too large for the server.');
+  if (!res.ok) {
+    const detail = res.headers.get('Content-Type')?.startsWith('application/json')
+      ? await res.json().catch(() => null) : null;
+    throw Error(detail?.error || 'Photos returned an error (' + res.status + '). Please retry.');
+  }
   return res;
 }
+async function reservation(op, meta) {
+  const res = await request('/add-photos/api', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({...meta, op}),
+  });
+  const receipt = await res.json();
+  if (receipt.id !== meta.id) throw Error('Could not verify the receipt. Please retry.');
+  return receipt;
+}
+
 async function save(meta, body) {
-  const data = new Blob([JSON.stringify(meta) + '\n', body], {type:'application/octet-stream'});
-  const response = await request('/add-photos/api', { method: 'POST', body: data });
-  const receipt = await response.json();
-  if (receipt.id !== meta.id || receipt.state !== 'saved') throw Error('Please retry.');
+  const file = body instanceof Blob ? body : new Blob([body]);
+  // S3 forms require at least one byte. An empty file has only its short header.
+  if (!file.size) {
+    const data = new Blob([JSON.stringify(meta) + '\n'], {type:'application/octet-stream'});
+    const res = await request('/add-photos/api', {method:'POST', body:data});
+    const receipt = await res.json();
+    if (receipt.id !== meta.id || receipt.state !== 'saved') throw Error('Please retry.');
+    return;
+  }
+  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  const sha = Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+  const info = {...meta, size: file.size, sha};
+  const start = await reservation('keepsake-start', info);
+  if (start.state === 'saved') return;
+  const {slot, form} = start;
+  if (start.state !== 'sending' || !/^[0-9a-f]{32}$/.test(slot) ||
+      form?.url !== 'https://efj-originals-east-1.s3.us-east-1.amazonaws.com/' ||
+      form.fields?.key !== 'photos-incoming/' + slot) {
+    throw Error('Could not verify the upload location. Please retry.');
+  }
+  const data = new FormData();
+  for (const [key, value] of Object.entries(form.fields)) data.append(key, value);
+  data.append('file', file, 'original');
+  const uploaded = await fetch(form.url, {
+    method:'POST', body:data, credentials:'omit', redirect:'error',
+    referrerPolicy:'no-referrer', signal:AbortSignal.timeout(600000),
+  });
+  if (!uploaded.ok) throw Error('Storage rejected the upload (' + uploaded.status + '). Please retry.');
+  const receipt = await reservation('keepsake-finish', {...info, slot});
+  if (receipt.state !== 'saved') throw Error('Could not verify the save. Please retry.');
 }
 
 function updateCount() {
