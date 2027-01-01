@@ -595,6 +595,24 @@ class StaticTests(unittest.TestCase):
         self.assertEqual(worker.keepsakes.reconcile(self.s3), 0)
         self.assertEqual(self.s3.reads, [])
 
+    def test_note_revisions_are_private_and_cannot_replace_an_upload_or_each_other(self):
+        self.assertEqual(self.send(), 0)
+        original = self.s3.objects.copy()
+        for version, body in enumerate(('Edited ♥'.encode(), b''), 1):
+            job = dict(id=uuid4().hex, item_id=self.job['id'], kind='notes', version=version,
+                       size=len(body), digest=hashlib.sha256(body).hexdigest())
+            for _ in range(2):
+                worker.keepsakes.accept(self.s3, job, body)
+            key = f"keepsakes-index/{self.job['id']}/notes-{version:016d}.txt"
+            self.assertEqual(self.s3.objects[gallery.ORIGINALS, key]['Body'], body)
+            self.assertNotIn((gallery.LIVE, key), self.s3.objects)
+        self.assertEqual(len(self.s3.objects), len(original) + 2)
+        for key, obj in original.items():
+            self.assertEqual(self.s3.objects[key], obj)
+        for bad in (dict(item_id='invalid'), dict(version=0), dict(version='2')):
+            with self.assertRaises(ValueError):
+                worker.keepsakes.accept(self.s3, {**job, **bad}, body)
+
     def test_hourly_repair_after_site_failure_without_queue_or_build(self):
         self.s3.fail_site = True
         with self.assertLogs('photos-intake', level='ERROR'):

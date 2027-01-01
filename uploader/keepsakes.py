@@ -73,11 +73,19 @@ def accept(s3, job, body):
     ident = job["id"]
     if (
         not valid_id(ident)
-        or job["kind"] not in ("letter", "file")
+        or job["kind"] not in ("letter", "file", "notes")
         or not 0 <= job["size"] == len(body) <= MAX_BYTES
         or hashlib.sha256(body).hexdigest() != job["digest"]
     ):
         raise ValueError("Invalid transfer")
+    if job["kind"] == "notes":
+        # An edit has its own transfer ID and never replaces an upload receipt.
+        item, version = job["item_id"], job["version"]
+        if not valid_id(item) or type(version) is not int or version < 1 or len(body.decode("utf-8")) > 500:
+            raise ValueError("Invalid note revision")
+        key = f"{INDEX}{item}/notes-{version:016d}.txt"
+        create(s3, ORIGINALS, key, body, "text/plain; charset=utf-8")
+        return
     letter = job["kind"] == "letter"
     key = PREFIX + ident + (".txt" if letter else ".bin")
     # Keep the title, original download name, timestamp and checksum recoverable
