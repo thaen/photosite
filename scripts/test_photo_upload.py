@@ -391,6 +391,85 @@ class KeepsakeTests(unittest.TestCase):
         items = json.loads(self.call('/keepsakes/items')[1])['items']
         self.assertEqual([i['notes'] for i in items], ['a' * 500, ''])
 
+    def test_edit_notes_preserves_archive_retry_and_original_after_publication(self):
+        intake = self.server.db_path
+        buckets = StaticBuckets()
+        ident = '1' * 32
+        original = 'Original letter ♥'.encode()
+
+        def exchange(data):
+            return service.publisher_exchange(intake, data)
+
+        def fetch(transfer):
+            body = BytesIO()
+            service.export_keepsake(intake, transfer, body)
+            return body.getvalue()
+
+        def edit(notes, version):
+            data = dict(op='keepsake-notes', id=ident, version=version, notes=notes)
+            headers, raw = self.call('/add-photos/api', json.dumps(data).encode(), mime='application/json')
+            self.assertEqual(headers['status'], 200)
+            return json.loads(raw)
+
+        def listed():
+            return json.loads(self.call('/keepsakes/items')[1])['items'][0]
+
+        def upload():
+            self.assertEqual(self.upload(original, kind='letter', filename='Letter.txt',
+                                         notes='Original note')[0]['status'], 200)
+
+        upload()
+        pending = exchange({})['keepsakes']
+        self.assertEqual(listed()['version'], 0)
+        changed = 'Edited ♥\nSecond line'
+        receipt = edit('  ' + changed, 0)
+        self.assertEqual(receipt, dict(state='saved', id=ident, version=1, notes=changed))
+        self.assertEqual(edit(changed, 0), receipt)
+        self.assertEqual(edit('Stale', 0), dict(receipt, state='changed'))
+        self.assertEqual(listed()['notes'], changed)
+        self.assertEqual(self.call('/keepsakes/read/' + ident)[1], original)
+        upload()
+        self.assertEqual(exchange({})['keepsakes'][0], pending[0])
+        self.assertEqual(worker.send_keepsakes(intake.parent, buckets, pending, exchange, fetch), 0)
+        url = listed()['url']
+        self.assertEqual(url, '/static/keepsakes/' + ident + '.txt')
+        previous = exchange({})['keepsakes']
+        self.assertEqual(len(previous), 1)
+        self.assertEqual(edit('   ', 1)['version'], 2)
+        self.assertEqual(worker.send_keepsakes(intake.parent, buckets, previous, exchange, fetch), 0)
+        self.assertEqual([j['version'] for j in exchange({})['keepsakes']], [2])
+        self.assertEqual(listed()['notes'], '')
+        self.assertEqual(worker.hourly_keepsakes(intake.parent, buckets, exchange, fetch), 0)
+        self.assertFalse(exchange({})['keepsakes'])
+        upload()
+        self.assertEqual(listed()['notes'], '')
+        self.assertEqual(listed()['url'], url)
+        self.assertEqual(buckets.objects[gallery.LIVE, url[1:]]['Body'], original)
+        index = 'keepsakes-index/' + ident
+        self.assertEqual(json.loads(buckets.objects[gallery.ORIGINALS, index+'.json']['Body'])['notes'], 'Original note')
+        for version, notes in enumerate((changed, ''), 1):
+            key = f'{index}/notes-{version:016d}.txt'
+            self.assertEqual(buckets.objects[gallery.ORIGINALS, key]['Body'], notes.encode())
+            self.assertNotIn((gallery.LIVE, key), buckets.objects)
+
+    def test_add_notes_on_old_file_and_reject_invalid_edits(self):
+        self.upload(b'PDF')
+        data = dict(op='keepsake-notes', id='1'*32, version=0, notes='New note')
+
+        def post(body, origin=service.ORIGIN):
+            return self.call('/add-photos/api', json.dumps(body).encode(), origin=origin,
+                             mime='application/json')[0]['status']
+
+        self.assertEqual(post(data, 'https://other.invalid'), 403)
+        for bad in (dict(notes=None), dict(notes='a'*501), dict(notes='bad\0text'),
+                    dict(id='2'*32), dict(id=''), dict(version=False), dict(version=-1)):
+            self.assertEqual(post({**data, **bad}), 400)
+        self.assertEqual(post({k:v for k,v in data.items() if k != 'notes'}), 400)
+        self.assertEqual(post(data), 200)
+        item, = json.loads(self.call('/keepsakes/items')[1])['items']
+        self.assertEqual((item['notes'], item['version']), ('New note', 1))
+        self.assertEqual(self.call('/keepsakes/download/' + item['id'])[1], b'PDF')
+
     def test_letters_and_files_have_separate_rendering(self):
         message = 'Dear family,\n\n<3\nA letter!'.encode()
         self.assertEqual(self.upload(message, kind='letter', filename='Note.txt')[0]['status'], 200)

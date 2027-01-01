@@ -377,7 +377,41 @@ def keepsake_db(intake):
                 db.execute("ALTER TABLE items ADD COLUMN published INTEGER NOT NULL DEFAULT 0")
             if "notes" not in current:
                 db.execute("ALTER TABLE items ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
+    # The original upload metadata must stay stable for retries and archive receipts.
+    db.execute("""CREATE TABLE IF NOT EXISTS note_edits(
+        id TEXT PRIMARY KEY NOT NULL, item_id TEXT NOT NULL, version INTEGER NOT NULL,
+        notes TEXT NOT NULL, digest TEXT NOT NULL, published INTEGER NOT NULL DEFAULT 0,
+        UNIQUE(item_id,version))""")
     return db
+
+
+LIBRARY = """SELECT i.id, i.title, i.filename, i.kind, i.size, i.created, i.preview, i.published,
+                    COALESCE(e.notes,i.notes) AS notes, COALESCE(e.version,0) AS version
+             FROM items i LEFT JOIN note_edits e ON e.item_id=i.id AND e.version=(
+                 SELECT MAX(version) FROM note_edits WHERE item_id=i.id)"""
+
+
+def edit_notes(intake, data):
+    ident, version = data.get("id"), data.get("version")
+    if not valid_id(ident) or type(version) is not int or version < 0:
+        raise ValueError("Invalid keepsake or note version.")
+    notes = validate_notes(data.get("notes"))
+    with closing(keepsake_db(intake)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        current = db.execute(LIBRARY + " WHERE i.id=?", (ident,)).fetchone()
+        if not current:
+            raise ValueError("This keepsake could not be found.")
+        if current["notes"] == notes:
+            # A retry after a lost response must not create another revision.
+            version = current["version"]
+        elif current["version"] != version:
+            return {"id": ident, "state": "changed", "notes": current["notes"], "version": current["version"]}
+        else:
+            version += 1
+            db.execute("""INSERT INTO note_edits(id,item_id,version,notes,digest)
+                          VALUES (lower(hex(randomblob(16))),?,?,?,?)""",
+                       (ident, version, notes, hashlib.sha256(notes.encode()).hexdigest()))
+    return {"id": ident, "state": "saved", "notes": notes, "version": version}
 
 
 def publisher_exchange(intake, data):
@@ -390,6 +424,9 @@ def publisher_exchange(intake, data):
                 "UPDATE items SET published=1, data=zeroblob(0) WHERE id=? AND digest=?",
                 (ident, digest),
             )
+            if not updated.rowcount:
+                updated = db.execute("UPDATE note_edits SET published=1 WHERE id=? AND digest=?",
+                                     (ident, digest))
             if updated.rowcount != 1:
                 raise ValueError("Publication receipt does not match")
         return {"ok": True}
@@ -406,6 +443,10 @@ def publisher_exchange(intake, data):
             for job in result["keepsakes"]:
                 if not job["notes"]:
                     del job["notes"]
+            edits = db.execute("""SELECT id, item_id, version, 'notes' AS kind, digest,
+                                         length(CAST(notes AS BLOB)) AS size
+                                  FROM note_edits WHERE published=0 ORDER BY rowid""")
+            result["keepsakes"].extend(dict(row) for row in edits)
     return result
 
 
@@ -417,7 +458,11 @@ def export_keepsake(intake, ident, output):
         item = db.execute("SELECT rowid, size FROM items WHERE id=? AND published=0",
                           (ident,)).fetchone()
         if not item:
-            raise ValueError("No pending item")
+            edit = db.execute("SELECT notes FROM note_edits WHERE id=? AND published=0", (ident,)).fetchone()
+            if not edit:
+                raise ValueError("No pending item")
+            output.write(edit["notes"].encode())
+            return
         if item["size"]:
             with db.blobopen("items", "data", item["rowid"], readonly=True) as body:
                 while chunk := body.read(256 * 1024):
@@ -466,11 +511,14 @@ def validate_keepsake(meta, size):
         raise ValueError()
     if not 0 <= size <= MAX_BYTES or kind == "letter" and not 0 < size <= 1024 * 1024:
         raise ValueError()
-    notes = meta.get("notes", "")
+    return ident, title.strip(), filename, kind, validate_notes(meta.get("notes", ""))
+
+
+def validate_notes(notes):
     if not isinstance(notes, str) or len(notes) > 500 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", notes):
         raise ValueError("Use up to 500 characters of plain text for notes.")
     notes.encode("utf-8")
-    return ident, title.strip(), filename, kind, notes.strip()
+    return notes.strip()
 
 
 def store_keepsake(intake, meta, source, size, expected=None):
@@ -605,8 +653,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, photo_icon(size), "image/png")
         if self.path == "/keepsakes/items":
             with closing(keepsake_db(self.server.db_path)) as db:
-                rows = db.execute("""SELECT id, title, filename, kind, notes, size, created, preview, published
-                                     FROM items ORDER BY created DESC, rowid DESC""")
+                rows = db.execute(LIBRARY + " ORDER BY i.created DESC, i.rowid DESC")
                 items = [{**row, "url": static_url(row) if row["published"] else None} for row in rows]
                 return self.reply(200, {"items": items})
         resource = re.fullmatch(r"/keepsakes/(download|read|preview)/([a-f0-9]{32})", self.path)
@@ -690,7 +737,9 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             return self.reply(400, {"error": "Invalid request."})
         try:
-            if data.get("op") in ("keepsake-start", "keepsake-finish"):
+            if data.get("op") == "keepsake-notes":
+                result = edit_notes(self.server.db_path, data)
+            elif data.get("op") in ("keepsake-start", "keepsake-finish"):
                 result = direct_keepsake(self.server.db_path, data)
             else:
                 with closing(database(self.server.db_path)) as db, db:

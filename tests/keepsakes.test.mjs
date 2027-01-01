@@ -14,6 +14,7 @@ function screen(post, items = []) {
       value: '', children: [], classList: {toggle() {}},
       append(...children) { this.children.push(...children); },
       remove() { this.removed = true; },
+      focus() {}, setAttribute() {},
       replaceChildren(...children) { this.children = children; },
       querySelectorAll() { return []; },
     };
@@ -115,4 +116,51 @@ test('notes are visible as plain text in closed summaries and absent when blank'
   assert.equal(summary.children[1].className, 'notes');
   assert.equal(blank.children[0].children.length, 1);
   assert.equal(legacy.children[0].children.length, 1);
+});
+
+test('existing notes keep the draft on failure or conflict and can be replaced or cleared', async () => {
+  const item = {id:'1', title:'File', kind:'file', notes:'', version:0, created:1, size:8};
+  const sent = [];
+  const {get} = screen((url, options) => {
+    assert.equal(url, '/add-photos/api');
+    const data = JSON.parse(options.body);
+    sent.push(data);
+    if (sent.length === 1) return Response.json({}, {status:503});
+    if (sent.length === 2) return Response.json({id:'1', state:'changed', version:1, notes:'Other edit'});
+    return Response.json({id:'1', state:'saved', version:data.version + 1, notes:data.notes});
+  }, [item]);
+  await get('refresh').onclick();
+  const [summary, panel] = get('library').children[0].children;
+  const edit = panel.children[0];
+  assert.equal(edit.textContent, 'Add notes');
+  edit.onclick();
+  const form = panel.children.at(-1);
+  const [, input, message, save] = form.children;
+  input.value = 'Draft';
+  await get('refresh').onclick();
+  assert.equal(get('library').children[0].children[1], panel);
+  const submit = () => form.onsubmit({preventDefault() {}});
+  await submit();
+  assert.match(message.textContent, /draft/);
+  assert.equal(input.value, 'Draft');
+  assert.equal(input.disabled, false);
+  await submit();
+  assert.equal(input.value, 'Draft');
+  assert.equal(save.textContent, 'Replace notes');
+  assert.equal(summary.children.at(-1).textContent, 'Other edit');
+  await submit();
+  assert.deepEqual(sent[2], {op:'keepsake-notes', id:'1', version:1, notes:'Draft'});
+  assert.equal(edit.textContent, 'Edit notes');
+  assert.equal(summary.children.at(-1).textContent, 'Draft');
+  edit.onclick();
+  const again = panel.children.at(-1);
+  assert.equal(again.children[1].value, 'Draft');
+  again.children[1].value = '  ';
+  await again.onsubmit({preventDefault() {}});
+  assert.equal(summary.children.at(-1).removed, true);
+  assert.equal(edit.textContent, 'Add notes');
+  edit.onclick();
+  panel.children.at(-1).children.at(-1).onclick();
+  assert.equal(sent.length, 4);
+  assert.equal(edit.hidden, false);
 });

@@ -184,21 +184,93 @@ $('letter-form').onsubmit = async event => {
   } finally { saving(false); }
 };
 window.addEventListener('beforeunload', event => {
-  if (pending.length || $('title').value || $('letter').value || $('letter-notes').value) {
+  if (editors.size || pending.length || $('title').value || $('letter').value || $('letter-notes').value) {
     event.preventDefault();
     event.returnValue = true;
   }
 });
 
+const editors = new Map();
+
+function notesEditor(item, details, summary) {
+  const panel = node('div', '', 'note-editor');
+  const edit = node('button', '', 'edit-notes');
+  let note;
+  function display(notes, version) {
+    item.notes = notes;
+    item.version = version;
+    details.noteVersion = version;
+    edit.textContent = notes ? 'Edit notes' : 'Add notes';
+    if (note) note.remove();
+    if (notes) {
+      note = node('span', notes, 'notes');
+      summary.append(note);
+    }
+  }
+  display(item.notes || '', item.version || 0);
+  panel.append(edit);
+  edit.onclick = () => {
+    const form = node('form');
+    const label = node('label', 'Notes');
+    const input = node('textarea');
+    label.htmlFor = input.id = 'edit-notes-' + item.id;
+    input.rows = 3;
+    input.maxLength = 500;
+    input.value = item.notes;
+    const status = node('p', '', 'error');
+    status.setAttribute('role', 'alert');
+    const saveButton = node('button', 'Save notes', 'save');
+    const cancel = node('button', 'Cancel');
+    cancel.type = 'button';
+    function close() {
+      editors.delete(item.id);
+      form.remove();
+      edit.hidden = false;
+      edit.focus();
+    }
+    cancel.onclick = close;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (saveButton.disabled) return;
+      input.disabled = saveButton.disabled = cancel.disabled = true;
+      status.textContent = '';
+      try {
+        const result = await reservation('keepsake-notes', {
+          id:item.id, version:item.version, notes:input.value.trim(),
+        });
+        if (!['saved', 'changed'].includes(result.state) || typeof result.notes !== 'string' ||
+            !Number.isInteger(result.version)) throw Error('Could not verify the save. Please retry.');
+        display(result.notes, result.version);
+        if (result.state === 'changed') {
+          status.textContent = 'Someone else changed these notes. The latest version is shown above. Replace it with your draft or cancel to keep their changes.';
+          saveButton.textContent = 'Replace notes';
+          return;
+        }
+        close();
+      } catch (err) {
+        status.textContent = 'Your draft is still here. ' + err.message;
+      } finally {
+        input.disabled = saveButton.disabled = cancel.disabled = false;
+      }
+    };
+    form.append(label, input, status, saveButton, cancel);
+    editors.set(item.id, details);
+    edit.hidden = true;
+    panel.append(form);
+    input.focus();
+  };
+  return panel;
+}
+
 function entry(item) {
+  if (editors.has(item.id)) return editors.get(item.id);
   const details = node('details');
   details.id = 'item-' + item.id;
   const summary = node('summary', item.title);
   const date = new Date(item.created * 1000).toLocaleDateString(undefined, {dateStyle:'medium'});
   const type = item.kind === 'letter' ? 'Letter' : item.preview ? 'Image' : 'File';
   summary.append(node('small', type + ' · ' + date + ' · ' + sizeText(item.size)));
-  if (item.notes) summary.append(node('span', item.notes, 'notes'));
-  details.append(summary);
+  details.append(summary, notesEditor(item, details, summary));
   details.ontoggle = async () => {
     if (!details.open || details.querySelector('.detail')) return;
     const content = node('div', '', 'detail');
@@ -238,10 +310,14 @@ async function refresh(selected) {
     const response = await request('/keepsakes/items');
     const {items} = await response.json();
     if (generation !== refreshNumber) return;
-    const open = new Set([...$('library').querySelectorAll('details[open]')].map(d => d.id));
-    const entries = items.map(entry);
+    // A refresh may have started before a note save finished.
+    const shown = new Map([...$('library').querySelectorAll('details')].map(d => [d.id, d]));
+    const entries = items.map(item => {
+      const current = shown.get('item-' + item.id);
+      return current?.noteVersion > item.version ? current : entry(item);
+    });
     $('library').replaceChildren(...entries);
-    for (const el of entries) el.open = open.has(el.id) || el.id === 'item-' + selected;
+    for (const el of entries) el.open = !!shown.get(el.id)?.open || el.id === 'item-' + selected;
     message.textContent = items.length ? '' : 'Files and letters you save will appear here.';
     if (selected && location.hash === '#item-' + selected) $('item-' + selected)?.scrollIntoView();
   } catch {

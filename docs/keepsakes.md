@@ -16,6 +16,12 @@ letter contents stay unchanged. A retry with the same receipt
 and content resolves to the same item. All activated family members can
 read the collection. Recent titles appear alongside the original links.
 
+Open a saved file or letter and choose **Add notes** or **Edit notes**.
+Choose **Save notes** to share the change, or clear the field and save to
+remove the note from the listing. Anyone with Photos access can edit notes.
+If someone saves first, review their change above your draft before replacing
+it. Cancel keeps the version they saved.
+
 ## Storage and recovery
 
 The browser reserves a private upload through the same Photos API as Add
@@ -44,6 +50,14 @@ record in Originals at `keepsakes-index/<id>.json`. Never publish that index.
 The service drops the temporary bytes only after both object receipts match.
 Older links redirect to the static URL after publication. Existing hand-built
 keepsake pages and the photo processing pipeline are independent.
+
+The original receipt always contains the upload-time metadata. Later notes
+are saved immediately in the separate `note_edits` table and use the same
+private transfer queue. Originals holds each UTF-8 revision under
+`keepsakes-index/<id>/notes-<16-digit-version>.txt`. A zero-byte revision
+clears the listing. The highest version wins. On recovery, restore edits
+with their original version, SHA-256, a new transfer ID and published flag.
+Keep any newer pending edits. Never copy these records to the site bucket.
 
 For recovery, preserve the staging database with SQLite's backup API. An
 item with `published=0` may still have its sole copy there. For a missing
