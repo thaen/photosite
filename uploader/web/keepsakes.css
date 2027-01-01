@@ -48,9 +48,10 @@ ul { list-style: none; padding: 0 }
 .file-row span, summary, .detail { overflow-wrap: anywhere }
 .file-row button { color: #9b381f; font-size: 14px }
 #letter-form label, #pending label { display: block; font-weight: 650; font-size: 14px; margin: 16px 0 6px }
-#pending label { margin-top: 2px }
+#pending .file-row + label { margin-top: 2px }
 input:not([type=file]), textarea { width: 100%; padding: 10px 12px; border: 1px solid #6d9097; border-radius: 9px; background: white }
-textarea { resize: vertical; font: 18px/1.6 Georgia, serif }
+textarea { resize: vertical; display: block }
+#letter { font: 18px/1.6 Georgia, serif }
 .save { padding: 11px 20px; border-radius: 11px; margin-top: 18px }
 :disabled { opacity: .6; cursor: wait }
 #status:not(:empty) { margin-top: 14px; color: #116250; font-weight: 600 }
@@ -60,6 +61,7 @@ textarea { resize: vertical; font: 18px/1.6 Georgia, serif }
 details { border-top: 1px solid var(--line) }
 summary { cursor: pointer; padding: 16px 2px; font-weight: 650 }
 summary small { display: block; font-weight: normal; margin: 3px 0 0 20px }
+summary .notes { display: block; margin: 6px 0 0 20px; white-space: pre-wrap; font-weight: normal; color: var(--ink) }
 details[open] summary { color: #116250 }
 .detail { padding: 0 4px 16px 20px }
 .detail img { display: block; max-width: 100%; max-height: 65vh; border-radius: 8px; margin-bottom: 12px }

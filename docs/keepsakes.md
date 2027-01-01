@@ -9,7 +9,10 @@ installations can continue to use the existing scoped worker.
 **Add photos** publishes to albums through the [photo intake](../uploader/README.md).
 **Add keepsake** opens the family library. Each file keeps its original
 bytes and download name, with an editable title before saving. The limit
-is 50 MiB per file. Letters are UTF-8 text. A retry with the same receipt
+is 50 MiB per file. Letters are UTF-8 text. Each file or letter can have
+up to 500 characters of optional plain-text notes. The family collection
+shows notes below the title even when the item is closed. Downloads and
+letter contents stay unchanged. A retry with the same receipt
 and content resolves to the same item. All activated family members can
 read the collection. Recent titles appear alongside the original links.
 
@@ -35,7 +38,7 @@ after expiry. A successful storage POST alone is not a save confirmation.
 The Mac checks the length and SHA-256 before writing each item unchanged to
 `static/keepsakes/<id>.bin` in Originals. Letters use `.txt` and UTF-8.
 The matching key in the private site bucket is the permanent download URL.
-The original filename comes from the attachment header. Titles, timestamps,
+The original filename comes from the attachment header. Titles, optional notes, timestamps,
 filenames, sizes, SHA-256 and types are preserved in a separate private JSON
 record in Originals at `keepsakes-index/<id>.json`. Never publish that index.
 The service drops the temporary bytes only after both object receipts match.

@@ -6,10 +6,11 @@ import {webcrypto} from 'node:crypto';
 
 const source = readFileSync(new URL('../uploader/web/keepsakes.js', import.meta.url), 'utf8');
 
-function screen(post) {
+function screen(post, items = []) {
   const elements = new Map();
-  function element() {
+  function element(tagName) {
     return {
+      tagName,
       value: '', children: [], classList: {toggle() {}},
       append(...children) { this.children.push(...children); },
       remove() { this.removed = true; },
@@ -22,7 +23,7 @@ function screen(post) {
     return elements.get(id);
   }
   const fetch = async (url, options) => {
-    if (url === '/keepsakes/items') return Response.json({items: []});
+    if (url === '/keepsakes/items') return Response.json({items});
     return post(url, options);
   };
   vm.runInNewContext(source, {
@@ -42,7 +43,7 @@ test('a gateway rejection explains the error and keeps the file and edited title
     status: 403, headers: {'Content-Type': 'text/html'},
   }));
   const row = get('pending').children[0];
-  const title = row.children.at(-1);
+  const title = row.children.find(el => el.tagName === 'input');
   title.value = 'Family letter';
   title.oninput();
   await upload();
@@ -79,16 +80,39 @@ test('76 KB PDF uses private storage, survives lost confirmation and keeps the s
     confirmed = true;
     throw Error('Lost response');
   });
+  const notes = get('pending').children[0].children.find(el => el.tagName === 'textarea');
+  notes.value = '  Two pages\nfrom summer  ';
+  notes.oninput();
   await upload();
   assert.match(get('status').textContent, /still selected/);
+  assert.equal(notes.value, '  Two pages\nfrom summer  ');
   await upload();
   assert.equal(get('status').textContent, 'Saved to Keepsakes.');
   assert.equal(get('upload').hidden, true);
   assert.equal(posts.length, 3);
+  assert.ok(posts.every(p => p.notes === 'Two pages\nfrom summer'));
   assert.equal(new Set(posts.map(p => p.id)).size, 1);
   assert.equal(posts[0].filename, pdf.name);
   assert.equal(posts[0].size, 76000);
   assert.equal(stored.name, 'original');
   assert.deepEqual(await stored.arrayBuffer(), await pdf.arrayBuffer());
   assert.equal(posts[0].sha, Buffer.from(await webcrypto.subtle.digest('SHA-256', await pdf.arrayBuffer())).toString('hex'));
+});
+
+test('notes are visible as plain text in closed summaries and absent when blank', async () => {
+  const notes = '<b>From camp</b>\nSummer ♥';
+  const {get} = screen(null, [
+    {id:'1', title:'Letter', kind:'letter', notes, created:1, size:5},
+    {id:'2', title:'File', kind:'file', notes:'', created:2, size:6},
+    {id:'3', title:'Legacy', kind:'file', created:3, size:7},
+  ]);
+  await get('refresh').onclick();
+  const [letter, blank, legacy] = get('library').children;
+  assert.equal(letter.open, false);
+  const summary = letter.children[0];
+  assert.equal(summary.tagName, 'summary');
+  assert.equal(summary.children[1].textContent, notes);
+  assert.equal(summary.children[1].className, 'notes');
+  assert.equal(blank.children[0].children.length, 1);
+  assert.equal(legacy.children[0].children.length, 1);
 });

@@ -298,8 +298,10 @@ class KeepsakeTests(unittest.TestCase):
         return meta, h.wfile.getvalue()
 
     def upload(self, data, *, ident='1' * 32, filename='Family.zip', kind='file',
-               title='December', **kwargs):
+               title='December', notes=None, **kwargs):
         meta = dict(id=ident, filename=filename, title=title, kind=kind)
+        if notes is not None:
+            meta['notes'] = notes
         return self.call('/add-photos/api', json.dumps(meta).encode() + b'\n' + data, **kwargs)
 
     def test_direct_keepsake_verified_before_save_and_cleanup(self):
@@ -309,7 +311,7 @@ class KeepsakeTests(unittest.TestCase):
         grant = worker.grant(s3(), 'keepsake')
         service.publisher_exchange(intake, {'grants': [grant]})
         content = b'%PDF-1.4\n' + b' ' * 75985 + b'%%EOF\n'
-        meta = dict(id=uuid4().hex, title='Letter', filename='Family letter copy.pdf',
+        meta = dict(id=uuid4().hex, title='Letter', filename='Family letter copy.pdf', notes='First draft\n♥',
                     kind='file', size=len(content), sha=hashlib.sha256(content).hexdigest())
 
         def post(op, status=200, **extra):
@@ -347,6 +349,10 @@ class KeepsakeTests(unittest.TestCase):
             self.assertEqual(post('start'), receipt)
             self.assertEqual(post('finish', slot=slot), receipt)
             post('start', 400, title='Changed')
+            post('start', 400, notes='Changed')
+            post('finish', 400, slot=slot, notes='')
+            listing = json.loads(self.call('/keepsakes/items')[1])['items']
+            self.assertEqual([item['notes'] for item in listing], [meta['notes']])
             self.assertEqual(read.call_count, 4)
         self.assertEqual(self.call('/keepsakes/download/' + meta['id'])[1], content)
         self.assertEqual(service.publisher_exchange(intake, {})['cleanup_slots'], [slot])
@@ -374,6 +380,16 @@ class KeepsakeTests(unittest.TestCase):
         self.assertIn('no-store', meta['Cache-Control'])
         self.assertEqual(self.call(url, head=True)[1], b'')
         self.assertFalse(service.valid_album('keepsakes'))
+
+    def test_notes_are_optional_bounded_and_part_of_the_receipt(self):
+        for invalid in (123, ['text'], 'bad\0note', 'a' * 501):
+            self.assertEqual(self.upload(b'', notes=invalid)[0]['status'], 400)
+        self.assertEqual(self.upload(b'', notes='  \n')[0]['status'], 200)
+        self.assertEqual(self.upload(b'')[0]['status'], 200)
+        self.assertEqual(self.upload(b'', notes='changed')[0]['status'], 400)
+        self.assertEqual(self.upload(b'', ident='2' * 32, notes='a' * 500)[0]['status'], 200)
+        items = json.loads(self.call('/keepsakes/items')[1])['items']
+        self.assertEqual([i['notes'] for i in items], ['a' * 500, ''])
 
     def test_letters_and_files_have_separate_rendering(self):
         message = 'Dear family,\n\n<3\nA letter!'.encode()
@@ -414,7 +430,8 @@ class KeepsakeTests(unittest.TestCase):
 
         intake = self.server.db_path
         note, picture = "A letter.\n\n♥".encode(), service.photo_icon(192)
-        self.upload(note, kind='letter', filename='Letter.txt')
+        context = 'Written in summer.\nFor the family ♥'
+        self.upload(note, kind='letter', filename='Letter.txt', notes='  ' + context + '  ')
         self.upload(picture, ident='2' * 32, filename='Winter.png')
         self.upload(b'', ident='3' * 32)
         buckets = StaticBuckets()
@@ -451,10 +468,13 @@ class KeepsakeTests(unittest.TestCase):
             self.assertEqual(buckets.objects[gallery.LIVE, key]['Body'], body)
             self.assertEqual(buckets.objects[gallery.ORIGINALS, key]['Body'], body)
         self.assertEqual(self.call('/keepsakes/read/' + '2' * 32)[0]['status'], 404)
-        self.assertEqual(self.upload(note, kind='letter', filename='Letter.txt')[0]['status'], 200)
+        self.assertEqual(self.upload(note, kind='letter', filename='Letter.txt', notes=context)[0]['status'], 200)
+        record = buckets.objects[gallery.ORIGINALS, 'keepsakes-index/' + '1' * 32 + '.json']
+        self.assertEqual(json.loads(record['Body'])['notes'], context)
         self.assertFalse(exchange({})['keepsakes'])
         listing = json.loads(self.call('/keepsakes/items')[1])['items']
         self.assertEqual(len(listing), 3)
+        self.assertEqual([item['notes'] for item in listing], ['', '', context])
         self.assertTrue(all(item['url'].startswith('/static/keepsakes/') for item in listing))
         self.assertTrue(all('digest' not in item for item in listing))
 
@@ -491,6 +511,9 @@ class KeepsakeTests(unittest.TestCase):
         ), patch.object(gallery, 'run', side_effect=AssertionError('unexpected gallery build')):
             worker.cycle(intake.parent, db, SimpleNamespace(client=buckets), exchange)
         self.assertEqual(buckets.objects[gallery.LIVE, 'static/keepsakes/'+'a'*32+'.bin']['Body'], body)
+        record = buckets.objects[gallery.ORIGINALS, 'keepsakes-index/' + 'a' * 32 + '.json']
+        self.assertNotIn('notes', json.loads(record['Body']))
+        self.assertEqual(json.loads(self.call('/keepsakes/items')[1])['items'][0]['notes'], '')
         self.assertFalse(exchange({})['keepsakes'])
 
 

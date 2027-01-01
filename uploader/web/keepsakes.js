@@ -115,8 +115,14 @@ function choose(files) {
     item.input.maxLength = 160;
     item.input.required = true;
     item.input.value = [...file.name].slice(0, 160).join('');
-    item.input.oninput = () => { item.id = id(); };
-    item.li.append(row, label, item.input);
+    const notesLabel = node('label', 'Notes (optional)');
+    item.notes = node('textarea');
+    notesLabel.htmlFor = item.notes.id = 'notes-' + item.id;
+    item.notes.rows = 2;
+    item.notes.maxLength = 500;
+    item.notes.placeholder = 'Shown in the family collection';
+    item.input.oninput = item.notes.oninput = () => { item.id = id(); };
+    item.li.append(row, label, item.input, notesLabel, item.notes);
     $('pending').append(item.li);
     pending.push(item);
   }
@@ -143,7 +149,10 @@ $('file-form').onsubmit = async event => {
     while (pending.length) {
       const item = pending[0];
       notice('Uploading ' + (count - pending.length + 1) + ' of ' + count + '…');
-      await save({id:item.id, title:item.input.value.trim(), filename:item.file.name, kind:'file'}, item.file);
+      await save({
+        id:item.id, title:item.input.value.trim(), notes:item.notes.value.trim(),
+        filename:item.file.name, kind:'file',
+      }, item.file);
       saved = item.id;
       remove(item);
     }
@@ -165,7 +174,7 @@ $('letter-form').onsubmit = async event => {
   notice('Saving letter…');
   try {
     const filename = title.replace(/[\\/]/g, '-') + '.txt';
-    await save({id:letterId, kind:'letter', title, filename}, text);
+    await save({id:letterId, kind:'letter', title, filename, notes:$('letter-notes').value.trim()}, text);
     $('letter-form').reset();
     notice('Letter saved to Keepsakes.');
     refresh(letterId);
@@ -175,7 +184,7 @@ $('letter-form').onsubmit = async event => {
   } finally { saving(false); }
 };
 window.addEventListener('beforeunload', event => {
-  if (pending.length || $('title').value || $('letter').value) {
+  if (pending.length || $('title').value || $('letter').value || $('letter-notes').value) {
     event.preventDefault();
     event.returnValue = true;
   }
@@ -188,6 +197,7 @@ function entry(item) {
   const date = new Date(item.created * 1000).toLocaleDateString(undefined, {dateStyle:'medium'});
   const type = item.kind === 'letter' ? 'Letter' : item.preview ? 'Image' : 'File';
   summary.append(node('small', type + ' · ' + date + ' · ' + sizeText(item.size)));
+  if (item.notes) summary.append(node('span', item.notes, 'notes'));
   details.append(summary);
   details.ontoggle = async () => {
     if (!details.open || details.querySelector('.detail')) return;

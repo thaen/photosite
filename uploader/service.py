@@ -366,14 +366,17 @@ def keepsake_db(intake):
         id TEXT UNIQUE NOT NULL, title TEXT, filename TEXT, kind TEXT, size INTEGER,
         created INTEGER, preview TEXT, digest TEXT, data BLOB NOT NULL)""")
 
-    def needs_upgrade():
-        return "published" not in {r["name"] for r in db.execute("PRAGMA table_info(items)")}
+    def columns():
+        return {r["name"] for r in db.execute("PRAGMA table_info(items)")}
 
-    if needs_upgrade():
+    if not {"published", "notes"} <= columns():
         with db:
             db.execute("BEGIN IMMEDIATE")
-            if needs_upgrade():
+            current = columns()
+            if "published" not in current:
                 db.execute("ALTER TABLE items ADD COLUMN published INTEGER NOT NULL DEFAULT 0")
+            if "notes" not in current:
+                db.execute("ALTER TABLE items ADD COLUMN notes TEXT NOT NULL DEFAULT ''")
     return db
 
 
@@ -396,9 +399,13 @@ def publisher_exchange(intake, data):
             result = exchange(db, data)
     if not data or "pending_keepsakes" in data:
         with closing(keepsake_db(intake)) as db:
-            rows = db.execute("""SELECT id, title, filename, kind, size, created, preview, digest
+            rows = db.execute("""SELECT id, title, filename, kind, size, created, preview, digest, notes
                                  FROM items WHERE published=0 ORDER BY rowid""")
+            # Keep pre-notes receipts byte-identical on retries of pending publications.
             result["keepsakes"] = [dict(row) for row in rows]
+            for job in result["keepsakes"]:
+                if not job["notes"]:
+                    del job["notes"]
     return result
 
 
@@ -459,11 +466,15 @@ def validate_keepsake(meta, size):
         raise ValueError()
     if not 0 <= size <= MAX_BYTES or kind == "letter" and not 0 < size <= 1024 * 1024:
         raise ValueError()
-    return ident, title.strip(), filename, kind
+    notes = meta.get("notes", "")
+    if not isinstance(notes, str) or len(notes) > 500 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", notes):
+        raise ValueError("Use up to 500 characters of plain text for notes.")
+    notes.encode("utf-8")
+    return ident, title.strip(), filename, kind, notes.strip()
 
 
 def store_keepsake(intake, meta, source, size, expected=None):
-    ident, title, filename, kind = validate_keepsake(meta, size)
+    ident, title, filename, kind, notes = validate_keepsake(meta, size)
     with tempfile.TemporaryFile() as temp:
         remaining = size
         digest = hashlib.sha256()
@@ -483,17 +494,17 @@ def store_keepsake(intake, meta, source, size, expected=None):
             preview = ""
         else:
             preview = preview_type(temp.read(16))
-        key = (title.strip(), filename, kind, size, digest.hexdigest())
+        key = (title, filename, kind, notes, size, digest.hexdigest())
         with closing(keepsake_db(intake)) as db, db:
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute("SELECT title,filename,kind,size,digest FROM items WHERE id=?", (ident,)).fetchone()
+            old = db.execute("SELECT title,filename,kind,notes,size,digest FROM items WHERE id=?", (ident,)).fetchone()
             if old:
                 if tuple(old) != key:
                     raise ValueError()
             else:
                 row = db.execute("""INSERT INTO items
-                    (id,title,filename,kind,size,digest,created,preview,data)
-                    VALUES (?,?,?,?,?,?,?,?,zeroblob(?))""",
+                    (id,title,filename,kind,notes,size,digest,created,preview,data)
+                    VALUES (?,?,?,?,?,?,?,?,?,zeroblob(?))""",
                     (ident, *key, int(time.time()), preview, size))
                 temp.seek(0)
                 if size:
@@ -508,11 +519,11 @@ def direct_keepsake(intake, data):
     size, digest = data.get("size"), data.get("sha")
     if type(size) is not int or size <= 0 or not isinstance(digest, str) or not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("Invalid file size or checksum.")
-    ident, title, filename, kind = validate_keepsake(data, size)
+    ident, title, filename, kind, notes = validate_keepsake(data, size)
     with closing(keepsake_db(intake)) as db:
-        old = db.execute("SELECT title,filename,kind,size,digest FROM items WHERE id=?", (ident,)).fetchone()
+        old = db.execute("SELECT title,filename,kind,notes,size,digest FROM items WHERE id=?", (ident,)).fetchone()
         if old:
-            if tuple(old) != (title, filename, kind, size, digest):
+            if tuple(old) != (title, filename, kind, notes, size, digest):
                 raise ValueError("This receipt already belongs to another item.")
             return {"id": ident, "state": "saved"}
 
@@ -594,7 +605,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, photo_icon(size), "image/png")
         if self.path == "/keepsakes/items":
             with closing(keepsake_db(self.server.db_path)) as db:
-                rows = db.execute("""SELECT id, title, filename, kind, size, created, preview, published
+                rows = db.execute("""SELECT id, title, filename, kind, notes, size, created, preview, published
                                      FROM items ORDER BY created DESC, rowid DESC""")
                 items = [{**row, "url": static_url(row) if row["published"] else None} for row in rows]
                 return self.reply(200, {"items": items})
